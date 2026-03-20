@@ -70,7 +70,8 @@ def init_database():
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 admin_notes TEXT,
-                payment_date TIMESTAMP
+                payment_date TIMESTAMP,
+                photo_path TEXT
             )
         ''')
         
@@ -187,6 +188,46 @@ def auto_cycle_signals():
         time.sleep(3)  # Yellow for 3 seconds
         control_traffic_signal("R")
         time.sleep(15)  # Red for 15 seconds
+
+# Fine amounts for different violations (as per Indian Traffic Rules)
+VIOLATION_FINES = {
+    "No Helmet": 500,
+    "Over Speeding": 1000,
+    "Red Light Jump": 1000,
+    "Signal violation (Red)": 1000,
+    "Wrong Lane Driving": 500,
+    "Triple Riding": 500,
+    "Using Mobile": 1000,
+    "No Seatbelt": 200,
+    "Illegal Parking": 200,
+    "Driving Without License": 500,
+    "Vehicle Without Registration": 1000,
+    "Overloading": 2000,
+    "Running Red Light": 1000,
+    "Dangerous Driving": 1000,
+    "Jumping Signal": 1000,
+    "Invalid plate format": 100,
+    "Check helmet compliance": 500,
+    "Check seatbelt": 200,
+}
+
+def calculate_fine(violations):
+    """Calculate fine amount based on violations"""
+    total = 0
+    violation_list = violations if isinstance(violations, list) else [violations]
+    
+    for v in violation_list:
+        # Check exact match first
+        if v in VIOLATION_FINES:
+            total += VIOLATION_FINES[v]
+        else:
+            # Check partial match
+            for key in VIOLATION_FINES:
+                if key.lower() in v.lower() or v.lower() in key.lower():
+                    total += VIOLATION_FINES[key]
+                    break
+    
+    return total if total > 0 else 100  # Minimum fine
 
 # Initialize Arduino
 connect_arduino()
@@ -517,7 +558,7 @@ def save_challan_to_db(challan_data):
         return False
 
 def get_admin_stats():
-    """Get statistics for admin dashboard - FIXED"""
+    """Get statistics for admin dashboard with chart data"""
     try:
         conn = sqlite3.connect('traffic_system.db')
         cursor = conn.cursor()
@@ -526,21 +567,43 @@ def get_admin_stats():
         cursor.execute("SELECT COUNT(*) FROM challans")
         total_challans = cursor.fetchone()[0]
         
-        # Get pending challans - FIXED: Added [0]
+        # Get pending challans
         cursor.execute("SELECT COUNT(*) FROM challans WHERE status = 'pending'")
         pending_challans = cursor.fetchone()[0]
         
-        # Get paid challans - FIXED: Added [0]
+        # Get paid challans
         cursor.execute("SELECT COUNT(*) FROM challans WHERE status = 'paid'")
         paid_challans = cursor.fetchone()[0]
         
-        # Get sent challans - FIXED: Added [0]
+        # Get sent challans
         cursor.execute("SELECT COUNT(*) FROM challans WHERE status = 'sent'")
         sent_challans = cursor.fetchone()[0]
         
-        # Get total fine amount
+        # Get total pending amount
         cursor.execute("SELECT SUM(fine_amount) FROM challans WHERE status = 'pending'")
         total_pending_amount = cursor.fetchone()[0] or 0
+        
+        # Get total collected amount
+        cursor.execute("SELECT SUM(fine_amount) FROM challans WHERE status = 'paid'")
+        total_collected = cursor.fetchone()[0] or 0
+        
+        # Get vehicle type distribution
+        cursor.execute("""
+            SELECT vehicle_type, COUNT(*) as count 
+            FROM challans 
+            WHERE vehicle_type IS NOT NULL 
+            GROUP BY vehicle_type
+        """)
+        vehicle_distribution = dict(cursor.fetchall())
+        
+        # Get violation types
+        cursor.execute("""
+            SELECT violations, COUNT(*) as count 
+            FROM challans 
+            WHERE violations IS NOT NULL AND violations != ''
+            GROUP BY violations
+        """)
+        violation_distribution = {row[0]: row[1] for row in cursor.fetchall()}
         
         conn.close()
         
@@ -549,7 +612,10 @@ def get_admin_stats():
             'pending_challans': pending_challans,
             'paid_challans': paid_challans,
             'sent_challans': sent_challans,
-            'total_pending_amount': total_pending_amount
+            'total_pending_amount': total_pending_amount,
+            'total_collected': total_collected,
+            'vehicle_distribution': vehicle_distribution,
+            'violation_distribution': violation_distribution
         }
     except Exception as e:
         logger.error(f"Stats error: {e}")
@@ -558,18 +624,21 @@ def get_admin_stats():
             'pending_challans': 0,
             'paid_challans': 0,
             'sent_challans': 0,
-            'total_pending_amount': 0
+            'total_pending_amount': 0,
+            'total_collected': 0,
+            'vehicle_distribution': {},
+            'violation_distribution': {}
         }
 
 def get_all_challans():
-    """Get all challans for admin panel - FIXED"""
+    """Get all challans for admin panel"""
     try:
         conn = sqlite3.connect('traffic_system.db')
         cursor = conn.cursor()
         
         cursor.execute('''
             SELECT id, challan_id, owner_name, vehicle_type, plate_number, 
-                   violations, fine_amount, status, created_at, admin_notes
+                   violations, fine_amount, status, created_at, admin_notes, photo_path
             FROM challans ORDER BY created_at DESC
         ''')
         
@@ -578,14 +647,15 @@ def get_all_challans():
             challans.append({
                 'id': row[0],
                 'challan_id': row[1],
-                'owner_name': row[2],  # FIXED: Proper indexing
-                'vehicle_type': row[3],  # FIXED: Proper indexing
-                'plate_number': row[4],  # FIXED: Proper indexing
-                'violations': row[5],  # FIXED: Proper indexing
-                'fine_amount': row[6],  # FIXED: Proper indexing
-                'status': row[7],  # FIXED: Proper indexing
-                'created_at': row[8],  # FIXED: Proper indexing
-                'admin_notes': row[9] or ''  # FIXED: Proper indexing
+                'owner_name': row[2],
+                'vehicle_type': row[3],
+                'plate_number': row[4],
+                'violations': row[5],
+                'fine_amount': row[6],
+                'status': row[7],
+                'created_at': row[8],
+                'admin_notes': row[9] or '',
+                'photo_path': row[10] or ''
             })
         
         conn.close()
@@ -593,6 +663,21 @@ def get_all_challans():
     except Exception as e:
         logger.error(f"Get challans error: {e}")
         return []
+
+@app.route("/api/calculate_fine", methods=["POST"])
+def api_calculate_fine():
+    """Calculate fine based on violations"""
+    try:
+        data = request.get_json()
+        violations = data.get("violations", [])
+        fine = calculate_fine(violations)
+        return jsonify({
+            "status": "success",
+            "fine_amount": fine,
+            "breakdown": {v: VIOLATION_FINES.get(v, 0) for v in violations if v in VIOLATION_FINES}
+        })
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
 
 def get_system_logs(limit=100):
     """Get recent system logs"""
@@ -802,19 +887,42 @@ def generate_challan():
         data = request.get_json()
         challan_id = f"CH{datetime.now().strftime('%Y%m%d%H%M%S')}"
         
+        violations = data.get("violations", "")
+        
+        # Auto-calculate fine if not provided
+        fine_amount = float(data.get("fine_amount", 0))
+        if fine_amount == 0 and violations:
+            fine_amount = calculate_fine(violations)
+        
+        # Capture violation photo if frame available
+        photo_path = ""
+        with camera_lock:
+            if current_frame is not None:
+                timestamp = int(time.time())
+                photo_filename = f"violation_{timestamp}.jpg"
+                photo_path = os.path.join("static", photo_filename)
+                cv2.imwrite(photo_path, current_frame)
+                logger.info(f"📸 Violation photo saved: {photo_path}")
+        
         challan = {
             "challan_id": challan_id,
             "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "owner_name": data.get("owner_name", ""),
             "vehicle_type": data.get("vehicle_type", ""),
             "plate_number": data.get("plate_number", ""),
-            "violations": data.get("violations", ""),
-            "fine_amount": float(data.get("fine_amount", 0)),
-            "status": "pending"
+            "violations": violations,
+            "fine_amount": fine_amount,
+            "status": "pending",
+            "photo_path": photo_path
         }
         
         # Save to database
         if save_challan_to_db(challan):
+            log_system_event("challan", f"Challan generated: {challan_id}", {
+                "plate": data.get("plate_number"),
+                "fine": fine_amount,
+                "photo": photo_path
+            })
             return jsonify({"status": "success", "challan": challan})
         else:
             return jsonify({"status": "error", "message": "Failed to save challan"})
@@ -919,6 +1027,45 @@ def delete_challan():
     
     except Exception as e:
         logger.error(f"Delete error: {e}")
+        return jsonify({"status": "error", "message": str(e)})
+
+@app.route("/api/admin/export_csv")
+def export_challans_csv():
+    """Export challans to CSV"""
+    if not session.get("admin_authenticated"):
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    
+    try:
+        conn = sqlite3.connect('traffic_system.db')
+        cursor = conn.cursor()
+        
+        cursor.execute('''
+            SELECT challan_id, owner_name, vehicle_type, plate_number, 
+                   violations, fine_amount, status, created_at
+            FROM challans ORDER BY created_at DESC
+        ''')
+        
+        rows = cursor.fetchall()
+        conn.close()
+        
+        import csv
+        import io
+        
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(['Challan ID', 'Owner Name', 'Vehicle Type', 'Plate Number', 
+                         'Violations', 'Fine Amount', 'Status', 'Created At'])
+        
+        for row in rows:
+            writer.writerow(row)
+        
+        return output.getvalue(), 200, {
+            'Content-Type': 'text/csv',
+            'Content-Disposition': 'attachment; filename=challans_export.csv'
+        }
+    
+    except Exception as e:
+        logger.error(f"Export error: {e}")
         return jsonify({"status": "error", "message": str(e)})
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@
     <title>🛡️ Admin Panel - Pune Police Traffic System</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
         :root {
             --primary: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
@@ -512,6 +513,46 @@
 
         .hidden { display: none !important; }
 
+        .photo-thumb {
+            width: 60px;
+            height: 40px;
+            object-fit: cover;
+            border-radius: 4px;
+            cursor: pointer;
+            border: 1px solid var(--border);
+        }
+
+        .photo-modal {
+            display: none;
+            position: fixed;
+            z-index: 2000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.9);
+        }
+
+        .photo-modal img {
+            max-width: 90%;
+            max-height: 90%;
+            margin: auto;
+            display: block;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        }
+
+        .photo-modal-close {
+            position: absolute;
+            top: 20px;
+            right: 30px;
+            color: white;
+            font-size: 40px;
+            cursor: pointer;
+        }
+
         @media (max-width: 768px) {
             .stats-grid {
                 grid-template-columns: 1fr;
@@ -535,6 +576,16 @@
 
             .table-container {
                 overflow-x: auto;
+            }
+
+            .charts-container {
+                grid-template-columns: 1fr !important;
+                padding: 1rem !important;
+            }
+
+            .photo-thumb {
+                width: 40px;
+                height: 30px;
             }
         }
     </style>
@@ -596,12 +647,31 @@
         </div>
     </div>
 
+    <!-- Charts Section -->
+    <div class="charts-container" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 2rem; padding: 2rem; max-width: 1400px; margin: 0 auto;">
+        <div class="chart-card" style="background: var(--card); border-radius: 20px; padding: 1.5rem; border: 1px solid var(--border);">
+            <h3 style="margin-bottom: 1rem; text-align: center;">Challans by Status</h3>
+            <canvas id="statusChart"></canvas>
+        </div>
+        <div class="chart-card" style="background: var(--card); border-radius: 20px; padding: 1.5rem; border: 1px solid var(--border);">
+            <h3 style="margin-bottom: 1rem; text-align: center;">Fine Amount (₹)</h3>
+            <canvas id="fineChart"></canvas>
+        </div>
+        <div class="chart-card" style="background: var(--card); border-radius: 20px; padding: 1.5rem; border: 1px solid var(--border);">
+            <h3 style="margin-bottom: 1rem; text-align: center;">Vehicle Types</h3>
+            <canvas id="vehicleChart"></canvas>
+        </div>
+    </div>
+
     <!-- Main Content -->
     <div class="main-content">
         <!-- Challans Section -->
         <div class="challans-section">
             <div class="section-header">
                 <h2 class="section-title">Manage Challans</h2>
+                <button class="refresh-btn" onclick="exportToCSV()" style="background: var(--success);">
+                    <i class="fas fa-file-export"></i> Export CSV
+                </button>
             </div>
 
             <!-- Search and Filters -->
@@ -665,6 +735,12 @@
         </div>
     </div>
 
+    <!-- Photo Modal -->
+    <div id="photoModal" class="photo-modal" onclick="closePhotoModal()">
+        <span class="photo-modal-close">&times;</span>
+        <img id="photoModalImg" src="" alt="Violation Photo">
+    </div>
+
     <!-- Update Modal -->
     <div id="updateModal" class="modal">
         <div class="modal-content">
@@ -718,6 +794,88 @@
             }, 4000);
         }
 
+        // Charts
+        let statusChart, fineChart, vehicleChart;
+
+        function initCharts(stats) {
+            // Status Pie Chart
+            const statusCtx = document.getElementById('statusChart').getContext('2d');
+            statusChart = new Chart(statusCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Pending', 'Sent', 'Paid'],
+                    datasets: [{
+                        data: [stats.pending_challans, stats.sent_challans, stats.paid_challans],
+                        backgroundColor: ['#f59e0b', '#3b82f6', '#22c55e'],
+                        borderWidth: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: { legend: { position: 'bottom', labels: { color: '#fff' } } }
+                }
+            });
+
+            // Fine Amount Bar Chart
+            const fineCtx = document.getElementById('fineChart').getContext('2d');
+            fineChart = new Chart(fineCtx, {
+                type: 'bar',
+                data: {
+                    labels: ['Pending', 'Collected'],
+                    datasets: [{
+                        label: 'Amount (₹)',
+                        data: [stats.total_pending_amount || 0, stats.total_collected || 0],
+                        backgroundColor: ['#f59e0b', '#22c55e'],
+                        borderRadius: 8
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: { ticks: { color: '#fff' }, grid: { color: 'rgba(255,255,255,0.1)' } },
+                        x: { ticks: { color: '#fff' }, grid: { display: false } }
+                    }
+                }
+            });
+
+            // Vehicle Type Chart
+            const vehicleCtx = document.getElementById('vehicleChart').getContext('2d');
+            const vehicleData = stats.vehicle_distribution || {};
+            vehicleChart = new Chart(vehicleCtx, {
+                type: 'pie',
+                data: {
+                    labels: Object.keys(vehicleData),
+                    datasets: [{
+                        data: Object.values(vehicleData),
+                        backgroundColor: ['#667eea', '#f093fb', '#4facfe', '#f5576c', '#fcb69f'],
+                        borderWidth: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: { legend: { position: 'bottom', labels: { color: '#fff' } } }
+                }
+            });
+        }
+
+        function updateCharts(stats) {
+            if (statusChart) {
+                statusChart.data.datasets[0].data = [stats.pending_challans, stats.sent_challans, stats.paid_challans];
+                statusChart.update();
+            }
+            if (fineChart) {
+                fineChart.data.datasets[0].data = [stats.total_pending_amount || 0, stats.total_collected || 0];
+                fineChart.update();
+            }
+            if (vehicleChart) {
+                const vehicleData = stats.vehicle_distribution || {};
+                vehicleChart.data.labels = Object.keys(vehicleData);
+                vehicleChart.data.datasets[0].data = Object.values(vehicleData);
+                vehicleChart.update();
+            }
+        }
+
         // Load admin statistics
         async function loadStats() {
             try {
@@ -728,6 +886,13 @@
                 document.getElementById('pendingChallans').textContent = stats.pending_challans;
                 document.getElementById('sentChallans').textContent = stats.sent_challans;
                 document.getElementById('paidChallans').textContent = stats.paid_challans;
+                
+                // Initialize or update charts
+                if (!statusChart) {
+                    initCharts(stats);
+                } else {
+                    updateCharts(stats);
+                }
             } catch (error) {
                 console.error('Error loading stats:', error);
             }
@@ -770,6 +935,7 @@
                     <td><span class="status-badge status-${challan.status}">${challan.status}</span></td>
                     <td>${new Date(challan.created_at).toLocaleDateString('en-IN')}</td>
                     <td>
+                        ${challan.photo_path ? `<img src="/${challan.photo_path}" class="photo-thumb" onclick="showPhoto('/${challan.photo_path}')">` : '-'}
                         ${challan.status === 'pending' ? `
                             <button class="action-btn btn-send" onclick="sendChallan('${challan.challan_id}')">
                                 <i class="fas fa-paper-plane"></i>
@@ -827,6 +993,27 @@
                 'detection': 'eye'
             };
             return icons[eventType] || 'info';
+        }
+
+        async function exportToCSV() {
+            try {
+                const response = await fetch('/api/admin/export_csv');
+                if (response.status === 401) {
+                    showNotification('Please login first', 'error');
+                    return;
+                }
+                const blob = await response.blob();
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `challans_${new Date().toISOString().split('T')[0]}.csv`;
+                document.body.appendChild(a);
+                a.click();
+                window.URL.revokeObjectURL(url);
+                showNotification('CSV exported successfully!');
+            } catch (error) {
+                showNotification('Export failed', 'error');
+            }
         }
 
         // Send challan to user
@@ -888,6 +1075,15 @@
         // Close modal
         function closeModal() {
             document.getElementById('updateModal').style.display = 'none';
+        }
+
+        function showPhoto(src) {
+            document.getElementById('photoModalImg').src = src;
+            document.getElementById('photoModal').style.display = 'block';
+        }
+
+        function closePhotoModal() {
+            document.getElementById('photoModal').style.display = 'none';
         }
 
         // Update challan

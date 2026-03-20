@@ -245,6 +245,50 @@
             50% { box-shadow: 0 0 25px currentColor; }
         }
 
+        .fine-preview {
+            background: linear-gradient(135deg, rgba(34, 197, 94, 0.2), rgba(34, 197, 94, 0.1));
+            border: 1px solid #22c55e;
+            border-radius: 12px;
+            padding: 1rem;
+            margin-bottom: 1rem;
+            text-align: center;
+        }
+
+        .fine-preview-label {
+            color: var(--text-muted);
+            font-size: 0.85rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .fine-preview-amount {
+            font-size: 2rem;
+            font-weight: 800;
+            color: #22c55e;
+        }
+
+        .fine-breakdown {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            margin-top: 0.5rem;
+        }
+
+        @media (max-width: 480px) {
+            .container { padding: 10px; border-radius: 12px; }
+            .header { padding: 1rem; }
+            .header h1 { font-size: 1.5rem; }
+            .main-content { grid-template-columns: 1fr; gap: 1rem; padding: 1rem; }
+            .card { padding: 1rem; border-radius: 12px; }
+            .controls { padding: 1rem; }
+            .control-group { flex-direction: column; }
+            .btn { width: 100%; justify-content: center; }
+            .signal-buttons { margin: 1rem 0; }
+            .search-container { flex-direction: column; }
+            .search-input { width: 100%; }
+            .search-btn { width: 100%; }
+            .fine-preview-amount { font-size: 1.5rem; }
+            .stats-grid { grid-template-columns: 1fr; }
+        }
+
         .signal-green { background: var(--signal-green); color: white; }
         .signal-yellow { background: var(--signal-yellow); color: #333; }
         .signal-red { background: var(--signal-red); color: white; }
@@ -799,7 +843,12 @@
                             <i class="fas fa-rupee-sign"></i>
                             Fine Amount (₹)
                         </label>
-                        <input type="number" class="form-input" id="fine_amount" placeholder="Enter penalty amount" required min="0" step="10">
+                        <div class="fine-preview" id="finePreview" style="display: none;">
+                            <div class="fine-preview-label">Auto-Calculated Fine</div>
+                            <div class="fine-preview-amount" id="fineAmountDisplay">₹0</div>
+                            <div class="fine-breakdown" id="fineBreakdown"></div>
+                        </div>
+                        <input type="number" class="form-input" id="fine_amount" placeholder="Enter penalty amount or auto-calculate" min="0" step="10">
                     </div>
 
                     <button type="submit" class="btn success" style="width: 100%;">
@@ -1175,7 +1224,41 @@
         function updateChallanForm(data) {
             document.getElementById('vehicle_type').value = data.vehicle_type || '';
             document.getElementById('plate_number').value = data.plate_number || '';
-            document.getElementById('violations').value = data.violations ? data.violations.join(', ') : '';
+            const violations = data.violations ? data.violations.join(', ') : '';
+            document.getElementById('violations').value = violations;
+            
+            // Auto-calculate fine
+            if (violations) {
+                calculateAutoFine(data.violations);
+            }
+        }
+
+        async function calculateAutoFine(violations) {
+            try {
+                const response = await fetch('/api/calculate_fine', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ violations: violations })
+                });
+                
+                const result = await response.json();
+                
+                if (result.status === 'success') {
+                    document.getElementById('finePreview').style.display = 'block';
+                    document.getElementById('fineAmountDisplay').textContent = `₹${result.fine_amount}`;
+                    document.getElementById('fine_amount').value = result.fine_amount;
+                    
+                    if (result.breakdown) {
+                        const breakdownText = Object.entries(result.breakdown)
+                            .filter(([k, v]) => v > 0)
+                            .map(([k, v]) => `${k}: ₹${v}`)
+                            .join(', ');
+                        document.getElementById('fineBreakdown').textContent = breakdownText;
+                    }
+                }
+            } catch (error) {
+                console.error('Error calculating fine:', error);
+            }
         }
 
         async function generateChallan(event) {
