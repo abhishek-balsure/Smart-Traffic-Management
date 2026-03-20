@@ -1,0 +1,6 @@
+flask
+opencv-python
+ultralytics
+easyocr
+numpy
+pyserial

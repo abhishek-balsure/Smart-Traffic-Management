@@ -1,0 +1,179 @@
+{
+  "MH12AB1234": {
+    "plateNumber": "MH12AB1234",
+    "ownerName": "Rajesh Kumar Sharma",
+    "phoneNumber": "+91-9876543210",
+    "vehicleType": "Motorcycle",
+    "brand": "Honda",
+    "model": "Activa 6G",
+    "year": "2022",
+    "engineNumber": "ME4KC5012345",
+    "chassisNumber": "ME4KC5012345678",
+    "registrationDate": "2022-03-15",
+    "registrationExpiry": "2037-03-14",
+    "insuranceCompany": "HDFC ERGO",
+    "insuranceExpiry": "2024-12-15",
+    "pucExpiry": "2024-06-20",
+    "ownerAddress": "Plot No. 123, Wakad, Pune - 411057",
+    "status": "Active",
+    "plateType": "New (High Security)",
+    "challans": [
+      {
+        "challanId": "CH001234",
+        "date": "2024-11-15",
+        "time": "14:30",
+        "violation": "Over Speeding",
+        "location": "Swargate Circle",
+        "amount": 1000,
+        "status": "Pending"
+      },
+      {
+        "challanId": "CH001156",
+        "date": "2024-10-28",
+        "time": "09:15",
+        "violation": "Red Light Violation",
+        "location": "Karve Road Junction",
+        "amount": 500,
+        "status": "Paid"
+      }
+    ]
+  },
+  "MH14XY5678": {
+    "plateNumber": "MH14XY5678",
+    "ownerName": "Priya Patil",
+    "phoneNumber": "+91-9123456789",
+    "vehicleType": "Car",
+    "brand": "Maruti Suzuki",
+    "model": "Swift VXI",
+    "year": "2020",
+    "engineNumber": "K12C5023456",
+    "chassisNumber": "MA3ERLF1S00123456",
+    "registrationDate": "2020-01-20",
+    "registrationExpiry": "2035-01-19",
+    "insuranceCompany": "ICICI Lombard",
+    "insuranceExpiry": "2024-08-15",
+    "pucExpiry": "2024-04-10",
+    "ownerAddress": "Flat 402, Shivaji Nagar, Pune - 411005",
+    "status": "Active",
+    "plateType": "Old (Converting Soon)",
+    "challans": [
+      {
+        "challanId": "CH001267",
+        "date": "2024-11-18",
+        "time": "16:20",
+        "violation": "Parking Violation",
+        "location": "MG Road",
+        "amount": 200,
+        "status": "Pending"
+      }
+    ]
+  },
+  "GJ05EF9012": {
+    "plateNumber": "GJ05EF9012",
+    "ownerName": "Amit Singh",
+    "phoneNumber": "+91-9988776655",
+    "vehicleType": "Truck",
+    "brand": "Tata",
+    "model": "LPT 1618",
+    "year": "2019",
+    "engineNumber": "T1618ABC123",
+    "chassisNumber": "TATA1618XYZ789",
+    "registrationDate": "2019-06-10",
+    "registrationExpiry": "2034-06-09",
+    "insuranceCompany": "New India Assurance",
+    "insuranceExpiry": "2024-09-20",
+    "pucExpiry": "2024-05-15",
+    "ownerAddress": "Transport Nagar, Ahmedabad - 380001",
+    "status": "Active",
+    "plateType": "Commercial",
+    "challans": [
+      {
+        "challanId": "CH001278",
+        "date": "2024-11-20",
+        "time": "11:45",
+        "violation": "Overloading",
+        "location": "Mumbai-Pune Highway",
+        "amount": 5000,
+        "status": "Pending"
+      },
+      {
+        "challanId": "CH001156",
+        "date": "2024-09-12",
+        "time": "08:30",
+        "violation": "Wrong Lane Driving",
+        "location": "Kalyan Junction",
+        "amount": 1500,
+        "status": "Paid"
+      }
+    ]
+  },
+  "KA03MN4567": {
+    "plateNumber": "KA03MN4567",
+    "ownerName": "Sunita Desai",
+    "phoneNumber": "+91-9876512345",
+    "vehicleType": "Car",
+    "brand": "Hyundai",
+    "model": "i20 Asta",
+    "year": "2021",
+    "engineNumber": "G4LA456789",
+    "chassisNumber": "KMHCT41BALU123456",
+    "registrationDate": "2021-04-22",
+    "registrationExpiry": "2036-04-21",
+    "insuranceCompany": "Bajaj Allianz",
+    "insuranceExpiry": "2024-10-30",
+    "pucExpiry": "2024-07-12",
+    "ownerAddress": "Koramangala, Bangalore - 560034",
+    "status": "Active",
+    "plateType": "New (High Security)",
+    "challans": [
+      {
+        "challanId": "CH001289",
+        "date": "2024-11-22",
+        "time": "17:15",
+        "violation": "Wrong Lane Driving",
+        "location": "Electronic City",
+        "amount": 500,
+        "status": "Pending"
+      }
+    ]
+  },
+  "DL01CD5678": {
+    "plateNumber": "DL01CD5678",
+    "ownerName": "Vikram Joshi",
+    "phoneNumber": "+91-9876543221",
+    "vehicleType": "Motorcycle",
+    "brand": "Bajaj",
+    "model": "Pulsar NS200",
+    "year": "2020",
+    "engineNumber": "DTSi200ABC",
+    "chassisNumber": "MD2A21DT4L2123456",
+    "registrationDate": "2020-08-15",
+    "registrationExpiry": "2035-08-14",
+    "insuranceCompany": "Oriental Insurance",
+    "insuranceExpiry": "2024-11-25",
+    "pucExpiry": "2024-08-10",
+    "ownerAddress": "Lajpat Nagar, New Delhi - 110024",
+    "status": "Active",
+    "plateType": "New (High Security)",
+    "challans": [
+      {
+        "challanId": "CH001290",
+        "date": "2024-11-23",
+        "time": "19:30",
+        "violation": "Triple Riding",
+        "location": "CP Metro Station",
+        "amount": 1000,
+        "status": "Sent"
+      },
+      {
+        "challanId": "CH001245",
+        "date": "2024-09-05",
+        "time": "14:20",
+        "violation": "No Helmet",
+        "location": "India Gate",
+        "amount": 1000,
+        "status": "Paid"
+      }
+    ]
+  }
+}

@@ -1,0 +1,1230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🚦 Pune Police Vehicle Monitoring</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        :root {
+            --primary: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            --secondary: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            --success: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+            --warning: linear-gradient(135deg, #ffecd2 0%, #fcb69f 100%);
+            --danger: linear-gradient(135deg, #ff9a9e 0%, #fecfef 100%);
+            --dark: #0a0e27;
+            --darker: #070b1f;
+            --card: rgba(255, 255, 255, 0.05);
+            --card-hover: rgba(255, 255, 255, 0.1);
+            --text: #ffffff;
+            --text-muted: #a0aec0;
+            --border: rgba(255, 255, 255, 0.1);
+            --shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+            --signal-green: #22c55e;
+            --signal-yellow: #facc15;
+            --signal-red: #ef4444;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: var(--dark);
+            background-image:
+                radial-gradient(circle at 20% 80%, rgba(120, 119, 198, 0.3) 0%, transparent 50%),
+                radial-gradient(circle at 80% 20%, rgba(255, 119, 198, 0.3) 0%, transparent 50%);
+            color: var(--text);
+            min-height: 100vh;
+            overflow-x: hidden;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(20px);
+            border-radius: 20px;
+            box-shadow: var(--shadow);
+            overflow: hidden;
+            border: 1px solid var(--border);
+        }
+
+        .header {
+            background: var(--primary);
+            color: white;
+            padding: 2rem;
+            text-align: center;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .header h1 {
+            font-size: clamp(2rem, 5vw, 3rem);
+            font-weight: 800;
+            margin-bottom: 0.5rem;
+        }
+
+        .header p {
+            color: rgba(255, 255, 255, 0.8);
+            font-size: 1.1rem;
+        }
+
+        .search-section {
+            padding: 2rem;
+            background: rgba(255, 255, 255, 0.03);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .search-container {
+            display: flex;
+            gap: 1rem;
+            align-items: center;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+
+        .search-input {
+            flex: 1;
+            padding: 0.8rem 1rem;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border);
+            color: var(--text);
+            font-size: 1rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .search-input:focus {
+            outline: none;
+            box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.5);
+            background: rgba(255, 255, 255, 0.08);
+        }
+
+        .search-btn {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 0.8rem 1.5rem;
+            border-radius: 10px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .search-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--shadow);
+        }
+
+        .status-bar {
+            padding: 1rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(255, 255, 255, 0.03);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            padding: 0.75rem 1.25rem;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 50px;
+            border: 1px solid var(--border);
+        }
+
+        .status-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #ff4757;
+            display: inline-block;
+            animation: pulse 2s infinite;
+        }
+
+        .status-dot.online {
+            background: #2ed573;
+            box-shadow: 0 0 10px rgba(46, 213, 115, 0.5);
+        }
+
+        .status-text {
+            font-size: 0.9rem;
+            font-weight: 600;
+        }
+
+        .timestamp {
+            font-family: 'Courier New', monospace;
+            color: var(--text-muted);
+            font-size: 0.9rem;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+
+        /* Controls */
+        .controls {
+            padding: 1.5rem 2rem;
+            background: rgba(255, 255, 255, 0.03);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .control-group {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1rem;
+            justify-content: center;
+            margin-bottom: 1rem;
+        }
+
+        .btn {
+            position: relative;
+            background: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            padding: 0.8rem 1.5rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            min-width: 120px;
+            justify-content: center;
+            box-shadow: var(--shadow);
+            overflow: hidden;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 15px 20px rgba(0,0,0,0.2);
+        }
+
+        .btn.danger { background: var(--danger); }
+        .btn.warning { background: var(--warning); color: #333; }
+        .btn.success { background: var(--success); }
+
+        .signal-buttons {
+            display: flex;
+            gap: 0.5rem;
+            margin-left: 1rem;
+            margin-right: 1rem;
+        }
+
+        .signal-btn {
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
+            border: none;
+            font-weight: bold;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s ease;
+        }
+
+        .signal-btn:hover {
+            transform: scale(1.1);
+        }
+
+        .signal-btn.active {
+            box-shadow: 0 0 20px currentColor;
+            animation: glow 1.5s ease-in-out infinite;
+        }
+
+        @keyframes glow {
+            0%, 100% { box-shadow: 0 0 10px currentColor; }
+            50% { box-shadow: 0 0 25px currentColor; }
+        }
+
+        .signal-green { background: var(--signal-green); color: white; }
+        .signal-yellow { background: var(--signal-yellow); color: #333; }
+        .signal-red { background: var(--signal-red); color: white; }
+
+        /* Main Content Grid */
+        .main-content {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 2rem;
+            padding: 2rem;
+        }
+
+        /* Cards */
+        .card {
+            background: var(--card);
+            backdrop-filter: blur(20px);
+            border-radius: 20px;
+            padding: 2rem;
+            border: 1px solid var(--border);
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+            box-shadow: var(--shadow);
+        }
+
+        .card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: var(--primary);
+        }
+
+        .card:hover {
+            transform: translateY(-5px);
+            background: var(--card-hover);
+        }
+
+        .card-header {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+            font-size: 1.4rem;
+            font-weight: 700;
+        }
+
+        .card-icon {
+            width: 50px;
+            height: 50px;
+            border-radius: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--primary);
+            font-size: 1.2rem;
+            box-shadow: 0 8px 16px rgba(102, 126, 234, 0.3);
+        }
+
+        /* Video Feed */
+        .video-container {
+            position: relative;
+            border-radius: 15px;
+            overflow: hidden;
+            background: var(--darker);
+            border: 1px solid var(--border);
+        }
+
+        #videoFeed {
+            width: 100%;
+            height: 320px;
+            object-fit: cover;
+            display: block;
+            transition: all 0.3s ease;
+        }
+
+        .video-overlay {
+            position: absolute;
+            top: 1rem;
+            right: 1rem;
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(10px);
+            color: white;
+            padding: 0.5rem 1rem;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+
+        /* Detection Results */
+        .details-container {
+            background: rgba(255, 255, 255, 0.02);
+            border-radius: 15px;
+            padding: 1.5rem;
+            min-height: 320px;
+            border: 1px solid var(--border);
+        }
+
+        .detail-item {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+            padding: 1rem;
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 12px;
+            border-left: 4px solid transparent;
+            transition: all 0.3s ease;
+        }
+
+        .detail-item:hover {
+            background: rgba(255, 255, 255, 0.05);
+            transform: translateX(5px);
+        }
+
+        .detail-item.vehicle { border-left-color: #667eea; }
+        .detail-item.plate { border-left-color: #f093fb; }
+        .detail-item.violation { border-left-color: #ff9a9e; }
+        .detail-item.confidence { border-left-color: #4facfe; }
+        .detail-item.time { border-left-color: #ffecd2; }
+
+        .detail-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--primary);
+            font-size: 1rem;
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+        }
+
+        .detail-content {
+            flex: 1;
+        }
+
+        .detail-label {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            margin-bottom: 0.25rem;
+            font-weight: 500;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .detail-value {
+            font-weight: 600;
+            color: var(--text);
+            font-size: 1rem;
+        }
+
+        .plate-display {
+            background: linear-gradient(135deg, #1a202c, #2d3748);
+            border: 2px solid #f6ad55;
+            border-radius: 8px;
+            padding: 0.5rem 1rem;
+            font-family: 'Courier New', monospace;
+            font-weight: bold;
+            color: #f6ad55;
+            display: inline-block;
+            font-size: 1.2rem;
+            letter-spacing: 2px;
+            text-shadow: 0 0 10px rgba(246, 173, 85, 0.5);
+            box-shadow: 0 0 20px rgba(246, 173, 85, 0.2);
+        }
+
+        .violation-badge {
+            background: var(--danger);
+            color: white;
+            padding: 0.3rem 0.6rem;
+            border-radius: 15px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            margin: 0.2rem;
+            display: inline-block;
+            box-shadow: 0 4px 8px rgba(255, 154, 158, 0.3);
+        }
+
+        .confidence-bar {
+            width: 100%;
+            height: 6px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 3px;
+            margin-top: 0.5rem;
+            overflow: hidden;
+        }
+
+        .confidence-fill {
+            height: 100%;
+            background: var(--success);
+            border-radius: 3px;
+            transition: width 0.8s ease;
+        }
+
+        /* Form Styling */
+        .form-group {
+            margin-bottom: 1.5rem;
+        }
+
+        .form-label {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin-bottom: 0.75rem;
+            font-weight: 600;
+            color: var(--text);
+            font-size: 0.9rem;
+        }
+
+        .form-input, .form-textarea {
+            width: 100%;
+            padding: 1rem 1.25rem;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text);
+            font-size: 1rem;
+            transition: all 0.3s ease;
+            backdrop-filter: blur(10px);
+        }
+
+        .form-input:focus, .form-textarea:focus {
+            outline: none;
+            border-color: #667eea;
+            background: rgba(255, 255, 255, 0.08);
+            box-shadow: 0 0 0 4px rgba(102, 126, 234, 0.1);
+        }
+
+        .form-input[readonly] {
+            background: rgba(255, 255, 255, 0.02);
+            cursor: not-allowed;
+            color: var(--text-muted);
+        }
+
+        .form-textarea {
+            min-height: 80px;
+            resize: vertical;
+        }
+
+        /* Vehicle Search Results */
+        .vehicle-card {
+            background: var(--card);
+            border-radius: 15px;
+            padding: 2rem;
+            margin: 2rem;
+            border: 1px solid var(--border);
+            transition: all 0.3s ease;
+            box-shadow: var(--shadow);
+            position: relative;
+            overflow: hidden;
+            display: none;
+        }
+
+        .vehicle-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: var(--primary);
+        }
+
+        .vehicle-header {
+            display: flex;
+            align-items: center;
+            gap: 1.5rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .vehicle-plate-display {
+            background: var(--primary);
+            color: white;
+            padding: 1rem 1.5rem;
+            border-radius: 10px;
+            font-weight: bold;
+            font-size: 1.8rem;
+            letter-spacing: 3px;
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.3);
+        }
+
+        .vehicle-status {
+            flex: 1;
+        }
+
+        .status-badge {
+            display: inline-block;
+            padding: 0.4rem 0.8rem;
+            border-radius: 20px;
+            font-weight: 600;
+            font-size: 0.8rem;
+            margin: 0.25rem;
+        }
+
+        .status-active { background: rgba(34, 197, 94, 0.2); color: #22c55e; border: 1px solid #22c55e; }
+        .status-expired { background: rgba(239, 68, 68, 0.2); color: #ef4444; border: 1px solid #ef4444; }
+
+        .info-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+
+        .info-card {
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 10px;
+            border-left: 4px solid var(--primary);
+            padding: 1.5rem;
+        }
+
+        .info-title {
+            font-weight: 600;
+            color: var(--text);
+            margin-bottom: 0.5rem;
+            font-size: 1rem;
+        }
+
+        .info-value {
+            color: var(--text-muted);
+            font-size: 0.95rem;
+            margin-bottom: 0.3rem;
+        }
+
+        /* Loading and Empty States */
+        .loading {
+            text-align: center;
+            padding: 2rem;
+            display: none;
+        }
+
+        .spinner {
+            border: 4px solid rgba(255, 255, 255, 0.1);
+            border-top: 4px solid var(--primary);
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            margin: 0 auto 1rem;
+            animation: spin 1s linear infinite;
+        }
+
+        .no-results, .empty-state {
+            text-align: center;
+            padding: 2rem;
+            color: var(--text-muted);
+        }
+
+        .empty-state i {
+            font-size: 2rem;
+            margin-bottom: 1rem;
+            opacity: 0.5;
+        }
+
+        /* Notifications */
+        .notification {
+            position: fixed;
+            top: 2rem;
+            right: 2rem;
+            padding: 1rem 1.5rem;
+            border-radius: 16px;
+            color: white;
+            font-weight: 600;
+            z-index: 1001;
+            transform: translateX(120%);
+            transition: all 0.4s ease;
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: var(--shadow);
+            min-width: 300px;
+        }
+
+        .notification.show {
+            transform: translateX(0);
+        }
+
+        .notification.success {
+            background: rgba(46, 213, 115, 0.9);
+        }
+
+        .notification.error {
+            background: rgba(239, 68, 68, 0.9);
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .main-content {
+                grid-template-columns: 1fr;
+                padding: 1rem;
+            }
+
+            .header {
+                padding: 1.5rem 1rem;
+            }
+            
+            .search-container {
+                flex-direction: column;
+            }
+            
+            .control-group {
+                flex-direction: column;
+                align-items: center;
+            }
+            
+            .signal-buttons {
+                flex-direction: row;
+                justify-content: center;
+                margin: 1rem 0;
+            }
+            
+            .vehicle-header {
+                flex-direction: column;
+                text-align: center;
+            }
+            
+            .info-grid {
+                grid-template-columns: 1fr;
+            }
+            
+            .card {
+                padding: 1.5rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🚦 Vehicle Monitoring System</h1>
+            <p>Pune Police – Traffic Management Division</p>
+        </div>
+
+
+        <!-- Status Bar -->
+        <div class="status-bar">
+            <div class="status-indicator">
+                <span class="status-dot" id="statusDot"></span>
+                <span class="status-text" id="statusText">Camera Offline</span>
+            </div>
+            <div class="timestamp" id="currentTime"></div>
+        </div>
+
+        <!-- Camera and Signal Controls -->
+        <div class="controls">
+            <div class="control-group">
+                <button class="btn" onclick="startCamera()">
+                    <i class="fas fa-video"></i> Start Camera
+                </button>
+                <button class="btn danger" onclick="stopCamera()">
+                    <i class="fas fa-stop"></i> Stop Camera
+                </button>
+                <button class="btn warning" onclick="restartSystem()">
+                    <i class="fas fa-redo"></i> Restart
+                </button>
+                <div class="signal-buttons">
+                    <button class="signal-btn signal-green" id="signalGreen" onclick="setSignal('G')">
+                        G
+                    </button>
+                    <button class="signal-btn signal-yellow" id="signalYellow" onclick="setSignal('Y')">
+                        Y
+                    </button>
+                    <button class="signal-btn signal-red" id="signalRed" onclick="setSignal('R')">
+                        R
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Content Grid -->
+        <div class="main-content">
+            <!-- Camera Feed Card -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-icon">
+                        <i class="fas fa-camera"></i>
+                    </div>
+                    <span>Live Camera Feed</span>
+                </div>
+                <div class="video-container">
+                    <img id="videoFeed" src="/video_feed" alt="Live Camera Stream">
+                    <div class="video-overlay">
+                        <i class="fas fa-circle" style="color: #2ed573;"></i> LIVE
+                    </div>
+                </div>
+            </div>
+
+            <!-- Detection Results Card -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-icon">
+                        <i class="fas fa-search"></i>
+                    </div>
+                    <span>Detection Results</span>
+                </div>
+                <div class="details-container" id="detectionResults">
+                    <div class="empty-state">
+                        <i class="fas fa-eye"></i>
+                        <p>Waiting for camera to start...</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- E-Challan Generator Card -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-icon">
+                        <i class="fas fa-file-invoice-dollar"></i>
+                    </div>
+                    <span>E-Challan Generator</span>
+                </div>
+                <form id="challanForm" onsubmit="generateChallan(event)">
+                    <div class="form-group">
+                        <label class="form-label">
+                            <i class="fas fa-user"></i>
+                            Vehicle Owner Name
+                        </label>
+                        <input type="text" class="form-input" id="owner_name" placeholder="Enter full name of vehicle owner" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">
+                            <i class="fas fa-car"></i>
+                            Vehicle Type
+                        </label>
+                        <input type="text" class="form-input" id="vehicle_type" readonly placeholder="Auto-detected vehicle type">
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">
+                            <i class="fas fa-id-card"></i>
+                            License Plate Number
+                        </label>
+                        <input type="text" class="form-input" id="plate_number" readonly placeholder="Auto-detected plate number">
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">
+                            <i class="fas fa-exclamation-triangle"></i>
+                            Traffic Violations
+                        </label>
+                        <textarea class="form-input form-textarea" id="violations" readonly placeholder="Auto-detected violations will appear here"></textarea>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">
+                            <i class="fas fa-rupee-sign"></i>
+                            Fine Amount (₹)
+                        </label>
+                        <input type="number" class="form-input" id="fine_amount" placeholder="Enter penalty amount" required min="0" step="10">
+                    </div>
+
+                    <button type="submit" class="btn success" style="width: 100%;">
+                        <i class="fas fa-file-invoice-dollar"></i>
+                        <span>Generate E-Challan</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Vehicle Search Results -->
+        <div class="vehicle-card" id="vehicleCard">
+            <!-- Content injected by JS -->
+        </div>
+
+        
+        <div class="search-section">
+            <div class="search-container">
+                <input
+                    type="text"
+                    class="search-input"
+                    placeholder="Enter Vehicle Number (e.g., MH12AB1234)"
+                    id="plateInput"
+                    maxlength="13"
+                >
+                <button class="search-btn" onclick="checkVehicle()">
+                    <i class="fas fa-search"></i> Search
+                </button>
+            </div>
+        </div>
+
+        <div class="loading" id="loading">
+            <div class="spinner"></div>
+            <p>Fetching vehicle information...</p>
+        </div>
+        
+    </div>
+
+    <script>
+        let updateInterval;
+        let vehicleDatabase = {}; // Will load from JSON
+
+        // Load vehicle database from JSON file
+        async function loadVehicleDatabase() {
+            try {
+                const response = await fetch('vehicle_database.json');
+                vehicleDatabase = await response.json();
+                console.log('Vehicle database loaded successfully');
+            } catch (error) {
+                console.error('Error loading vehicle database:', error);
+                // Fallback to embedded data
+                vehicleDatabase = {
+                    "MH12AB1234": {
+                        plateNumber: "MH12AB1234",
+                        ownerName: "Rajesh Kumar Sharma",
+                        phoneNumber: "+91-9876543210",
+                        vehicleType: "Motorcycle",
+                        brand: "Honda",
+                        model: "Activa 6G",
+                        year: "2022",
+                        status: "Active",
+                        challans: []
+                    }
+                };
+            }
+        }
+
+        // Format plate as user types
+        document.getElementById('plateInput').addEventListener('input', function(e) {
+            let value = e.target.value.toUpperCase();
+            value = value.replace(/[^A-Z0-9]/g, '');
+            e.target.value = value;
+        });
+
+        // Allow Enter key to search
+        document.getElementById('plateInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                checkVehicle();
+            }
+        });
+
+        // Update time
+        function updateTime() {
+            const options = {
+                weekday: 'short',
+                year: 'numeric',
+                month: 'short',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit'
+            };
+            document.getElementById('currentTime').textContent = new Date().toLocaleDateString('en-IN', options);
+        }
+        setInterval(updateTime, 1000);
+        updateTime();
+
+        // Show notification
+        function showNotification(message, type = 'success') {
+            const notification = document.createElement('div');
+            notification.className = `notification ${type}`;
+            notification.innerHTML = `<i class="fas fa-${type === 'success' ? 'check-circle' : 'exclamation-triangle'}"></i> ${message}`;
+            document.body.appendChild(notification);
+            notification.classList.add('show');
+            setTimeout(() => {
+                notification.classList.remove('show');
+                setTimeout(() => document.body.removeChild(notification), 300);
+            }, 3000);
+        }
+
+        // Check vehicle from database
+        function checkVehicle() {
+            const plateInput = document.getElementById('plateInput');
+            const plateNumber = plateInput.value.trim().toUpperCase();
+            if (!plateNumber) {
+                showNotification('Please enter a vehicle number', 'error');
+                return;
+            }
+
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('vehicleCard').style.display = 'none';
+
+            setTimeout(() => {
+                document.getElementById('loading').style.display = 'none';
+                displayVehicleResults(plateNumber);
+            }, 1000);
+        }
+
+        // Display vehicle search results
+        function displayVehicleResults(plateNumber) {
+            const vehicleData = vehicleDatabase[plateNumber];
+            const vehicleCard = document.getElementById('vehicleCard');
+
+            if (!vehicleData) {
+                vehicleCard.innerHTML = `
+                    <div class="no-results">
+                        <h2>❌ Vehicle Not Found</h2>
+                        <p>No records found for vehicle number: <strong>${plateNumber}</strong></p>
+                        <p>Please verify the number plate and try again.</p>
+                    </div>
+                `;
+                vehicleCard.style.display = 'block';
+                return;
+            }
+
+            vehicleCard.innerHTML = `
+                <div class="vehicle-header">
+                    <div class="vehicle-plate-display">${vehicleData.plateNumber}</div>
+                    <div class="vehicle-status">
+                        <h2>${vehicleData.ownerName}</h2>
+                        <div>
+                            <span class="status-badge status-${vehicleData.status.toLowerCase()}">
+                                ${vehicleData.status}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="info-grid">
+                    <div class="info-card">
+                        <div class="info-title">📱 Contact Information</div>
+                        <div class="info-value">Phone: ${vehicleData.phoneNumber}</div>
+                        <div class="info-value">Address: ${vehicleData.ownerAddress || 'Not available'}</div>
+                    </div>
+                    <div class="info-card">
+                        <div class="info-title">🚗 Vehicle Details</div>
+                        <div class="info-value">Type: ${vehicleData.vehicleType}</div>
+                        <div class="info-value">Brand: ${vehicleData.brand} ${vehicleData.model}</div>
+                        <div class="info-value">Year: ${vehicleData.year}</div>
+                    </div>
+                </div>
+            `;
+            vehicleCard.style.display = 'block';
+        }
+
+        // Camera controls
+        function startCamera() {
+            fetch('/start_camera')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        showNotification('🎥 Camera started successfully!');
+                        document.getElementById('statusDot').classList.add('online');
+                        document.getElementById('statusText').innerHTML = '<i class="fas fa-circle"></i> Camera Online';
+                        startUpdates();
+                    } else {
+                        showNotification(data.message || 'Failed to start camera', 'error');
+                    }
+                })
+                .catch(() => showNotification('Failed to start camera', 'error'));
+        }
+
+        function stopCamera() {
+            fetch('/stop_camera')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        showNotification('📹 Camera stopped');
+                        document.getElementById('statusDot').classList.remove('online');
+                        document.getElementById('statusText').innerHTML = '<i class="fas fa-times-circle"></i> Camera Offline';
+                        stopUpdates();
+                    }
+                })
+                .catch(() => showNotification('Failed to stop camera', 'error'));
+        }
+
+        function restartSystem() {
+            fetch('/restart_system')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        showNotification('✨ System restarted successfully!');
+                        document.getElementById('statusDot').classList.add('online');
+                        document.getElementById('statusText').innerHTML = '<i class="fas fa-circle"></i> Camera Online';
+                        stopUpdates();
+                        setTimeout(startUpdates, 1000);
+                    } else {
+                        showNotification(data.message || 'Restart failed', 'error');
+                    }
+                })
+                .catch(() => showNotification('Restart failed', 'error'));
+        }
+
+        function setSignal(color) {
+            fetch('/api/signal/control', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ color: color })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.status === 'success') {
+                    updateSignalUI(data.signal);
+                    showNotification(`🚦 Signal set to ${data.signal}`);
+                } else {
+                    showNotification(data.message || 'Failed to control signal', 'error');
+                }
+            })
+            .catch(() => showNotification('Signal control failed', 'error'));
+        }
+
+        function updateSignalUI(signal) {
+            document.querySelectorAll('.signal-btn').forEach(btn => btn.classList.remove('active'));
+            const colorMap = { 'G': 'signalGreen', 'Y': 'signalYellow', 'R': 'signalRed' };
+            const activeBtn = document.getElementById(colorMap[signal]);
+            if (activeBtn) activeBtn.classList.add('active');
+        }
+
+        function getSignalStatus() {
+            fetch('/api/signal/status')
+                .then(response => response.json())
+                .then(data => updateSignalUI(data.signal))
+                .catch(() => {});
+        }
+
+        setInterval(getSignalStatus, 5000);
+        getSignalStatus();
+
+        function startUpdates() {
+            if (updateInterval) clearInterval(updateInterval);
+            updateInterval = setInterval(getDetails, 1000);
+        }
+
+        function stopUpdates() {
+            if (updateInterval) {
+                clearInterval(updateInterval);
+                updateInterval = null;
+            }
+            document.getElementById('detectionResults').innerHTML = `
+                <div class="empty-state">
+                    <i class="fas fa-eye"></i>
+                    <p>Camera stopped</p>
+                </div>
+            `;
+        }
+
+        function getDetails() {
+            fetch('/get_details')
+                .then(response => response.json())
+                .then(data => {
+                    updateDetectionDisplay(data);
+                    updateChallanForm(data);
+                })
+                .catch(() => {
+                    document.getElementById('detectionResults').innerHTML = `
+                        <div class="empty-state">
+                            <i class="fas fa-exclamation-triangle"></i>
+                            <p>Error fetching detection results</p>
+                        </div>
+                    `;
+                });
+        }
+
+        function updateDetectionDisplay(data) {
+            if (!data.vehicle_type && !data.plate_number && data.violations.length === 0) {
+                document.getElementById('detectionResults').innerHTML = `
+                    <div class="empty-state">
+                        <i class="fas fa-radar"></i>
+                        <p>Scanning for vehicles and license plates...</p>
+                    </div>
+                `;
+                return;
+            }
+
+            let violationsHtml = '';
+            if (data.violations && data.violations.length > 0) {
+                violationsHtml = data.violations.map(v =>
+                    `<span class="violation-badge"><i class="fas fa-exclamation-triangle"></i> ${v}</span>`
+                ).join('');
+            }
+
+            document.getElementById('detectionResults').innerHTML = `
+                <div class="detail-item vehicle">
+                    <div class="detail-icon">🚗</div>
+                    <div class="detail-content">
+                        <div class="detail-label">Vehicle Type</div>
+                        <div class="detail-value">${data.vehicle_type || 'Not detected'}</div>
+                    </div>
+                </div>
+                
+                <div class="detail-item plate">
+                    <div class="detail-icon">🆔</div>
+                    <div class="detail-content">
+                        <div class="detail-label">License Plate Number</div>
+                        <div class="detail-value">
+                            ${data.plate_number ?
+                                `<div class="plate-display">${data.plate_number}</div>
+                                 <div style="font-size: 0.8rem; color: #2ed573; margin-top: 0.5rem;">
+                                     <i class="fas fa-check-circle"></i> Successfully Detected
+                                 </div>`
+                                : '<span style="color: var(--text-muted);">Scanning...</span>'}
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="detail-item violation">
+                    <div class="detail-icon">⚠️</div>
+                    <div class="detail-content">
+                        <div class="detail-label">Traffic Violations</div>
+                        <div class="detail-value">
+                            ${violationsHtml || '<span style="color: #2ed573;"><i class="fas fa-shield-check"></i> No violations detected</span>'}
+                        </div>
+                    </div>
+                </div>
+                
+                ${data.confidence > 0 ? `
+                    <div class="detail-item confidence">
+                        <div class="detail-icon">📊</div>
+                        <div class="detail-content">
+                            <div class="detail-label">Detection Confidence</div>
+                            <div class="detail-value">
+                                ${data.confidence}%
+                                <div class="confidence-bar">
+                                    <div class="confidence-fill" style="width: ${data.confidence}%"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                ` : ''}
+                
+                ${data.timestamp ? `
+                    <div class="detail-item time">
+                        <div class="detail-icon">🕒</div>
+                        <div class="detail-content">
+                            <div class="detail-label">Last Detection</div>
+                            <div class="detail-value">${data.timestamp}</div>
+                        </div>
+                    </div>
+                ` : ''}
+            `;
+        }
+
+        function updateChallanForm(data) {
+            document.getElementById('vehicle_type').value = data.vehicle_type || '';
+            document.getElementById('plate_number').value = data.plate_number || '';
+            document.getElementById('violations').value = data.violations ? data.violations.join(', ') : '';
+        }
+
+        async function generateChallan(event) {
+            event.preventDefault();
+
+            const formData = {
+                owner_name: document.getElementById('owner_name').value,
+                vehicle_type: document.getElementById('vehicle_type').value,
+                plate_number: document.getElementById('plate_number').value,
+                violations: document.getElementById('violations').value,
+                fine_amount: document.getElementById('fine_amount').value
+            };
+
+            try {
+                const response = await fetch('/generate_challan', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(formData)
+                });
+
+                const result = await response.json();
+
+                if (result.status === 'success') {
+                    showNotification(`🎉 E-Challan Generated! ID: ${result.challan.challan_id}`);
+
+                    const challan = result.challan;
+                    setTimeout(() => {
+                        alert(`🚨 E-CHALLAN GENERATED SUCCESSFULLY 🚨\n\n` +
+                            `📋 Challan ID: ${challan.challan_id}\n` +
+                            `👤 Owner: ${challan.owner_name}\n` +
+                            `🚗 Vehicle: ${challan.vehicle_type}\n` +
+                            `🆔 Plate: ${challan.plate_number}\n` +
+                            `⚠️ Violations: ${challan.violations}\n` +
+                            `💰 Fine: ₹${challan.fine_amount}\n` +
+                            `🕒 Generated: ${challan.timestamp}`);
+                    }, 500);
+                }
+            } catch (error) {
+                showNotification('Failed to generate challan', 'error');
+            }
+        }
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', function() {
+            loadVehicleDatabase();
+            setTimeout(() => {
+                showNotification('🚨 Welcome to Pune Police Vehicle Monitoring System');
+            }, 1000);
+        });
+    </script>
+</body>
+</html>
