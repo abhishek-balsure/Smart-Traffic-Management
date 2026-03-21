@@ -2,5 +2,5 @@ flask
 opencv-python
 ultralytics
 easyocr
-numpy
+numpy<2
 pyserial

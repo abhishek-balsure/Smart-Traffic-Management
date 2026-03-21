@@ -1,3 +1,15 @@
+"""
+Smart Traffic Management System - Modular Architecture
+=======================================================
+Learn: Image Processing, OCR, Vehicle Tracking, Flask API
+
+Features:
+- Demo Mode (works without camera)
+- ROI-based OCR
+- Simple Vehicle Tracking
+- Modular Architecture
+"""
+
 import cv2
 import threading
 import time
@@ -10,9 +22,6 @@ import os
 import re
 import logging
 import sqlite3
-import json
-import serial
-from collections import deque
 
 try:
     import serial
@@ -20,692 +29,517 @@ try:
 except:
     ARDUINO_AVAILABLE = False
 
-ADMIN_PASSWORD = "hackathon2026"
-
-# Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
+app.secret_key = 'traffic_secret_key_2026'
 
-# Initialize models
+# ============================================================
+# CONFIGURATION
+# ============================================================
+ADMIN_PASSWORD = "hackathon2026"
+DEMO_MODE = True  # Set False to use camera
+
+DEMO_IMAGES = [
+    "dataset/traffic1.jpg",
+    "dataset/traffic 2.jpg",
+    "dataset/traffic 3.jpg",
+    "dataset/no_helmet.jpg",
+    "dataset/red_traffic_light.jpg",
+    "dataset/wrong_side.jpg",
+]
+
+VIOLATION_FINES = {
+    "No Helmet": 500,
+    "Over Speeding": 1000,
+    "Red Light": 1000,
+    "Signal Jump": 1000,
+    "Triple Riding": 500,
+    "Wrong Lane": 500,
+    "Using Mobile": 1000,
+    "No Seatbelt": 200,
+}
+
+# ============================================================
+# MODEL INITIALIZATION
+# ============================================================
 yolo_model = None
 reader = None
 
 def load_models():
+    """Load YOLO and OCR models at startup"""
     global yolo_model, reader
     try:
         yolo_model = YOLO("yolov8n.pt")
-        logger.info("✅ YOLO model loaded")
+        logger.info("YOLO model loaded")
     except Exception as e:
-        logger.warning(f"❌ YOLO model failed to load: {e}")
+        logger.warning(f"YOLO failed: {e}")
     
     try:
         reader = easyocr.Reader(['en'], gpu=False)
-        logger.info("✅ EasyOCR loaded")
+        logger.info("EasyOCR loaded")
     except Exception as e:
-        logger.warning(f"❌ EasyOCR failed to load: {e}")
+        logger.warning(f"EasyOCR failed: {e}")
 
-# Load models on startup
 load_models()
 
-# Database setup - Creates the database automatically
-def init_database():
-    """Initialize SQLite database - Creates the file automatically"""
-    try:
-        conn = sqlite3.connect('traffic_system.db')
-        cursor = conn.cursor()
-        
-        # Create challans table with proper schema
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS challans (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                challan_id TEXT UNIQUE NOT NULL,
-                owner_name TEXT NOT NULL,
-                vehicle_type TEXT,
-                plate_number TEXT,
-                violations TEXT,
-                fine_amount REAL,
-                status TEXT DEFAULT 'pending',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                admin_notes TEXT,
-                payment_date TIMESTAMP,
-                photo_path TEXT
-            )
-        ''')
-        
-        # Create system_logs table for monitoring
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS system_logs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                event_type TEXT,
-                description TEXT,
-                data TEXT
-            )
-        ''')
-        
-        conn.commit()
-        conn.close()
-        logger.info("✅ Database initialized successfully")
-        
-        # Create sample data for testing
-        create_sample_data()
-        
-    except Exception as e:
-        logger.error(f"❌ Database initialization failed: {e}")
+# ============================================================
+# IMAGE PROCESSING - LEARN: OpenCV Basics
+# ============================================================
 
-def create_sample_data():
-    """Create sample challans for testing"""
-    try:
-        conn = sqlite3.connect('traffic_system.db')
-        cursor = conn.cursor()
-        
-        # Check if we already have data
-        cursor.execute("SELECT COUNT(*) FROM challans")
-        count = cursor.fetchone()[0]
-        
-        if count == 0:
-            # Add sample challans
-            sample_challans = [
-                ('CH20250827001', 'Rajesh Kumar Sharma', 'motorcycle', 'MH12AB1234', 'No Helmet, Over Speeding', 1500.0, 'pending'),
-                ('CH20250827002', 'Priya Patil', 'car', 'MH14XY5678', 'Signal Jump', 1000.0, 'sent'),
-                ('CH20250827003', 'Amit Singh', 'truck', 'GJ05EF9012', 'Overloading', 5000.0, 'paid'),
-                ('CH20250827004', 'Sunita Desai', 'car', 'KA03MN4567', 'Wrong Lane Driving', 500.0, 'pending'),
-                ('CH20250827005', 'Vikram Joshi', 'motorcycle', 'DL01CD5678', 'Triple Riding', 1000.0, 'sent'),
-            ]
-            
-            for challan in sample_challans:
-                cursor.execute('''
-                    INSERT INTO challans (challan_id, owner_name, vehicle_type, plate_number, 
-                                        violations, fine_amount, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                ''', challan)
-            
-            conn.commit()
-            logger.info("✅ Sample data created")
-        
-        conn.close()
-    except Exception as e:
-        logger.error(f"Sample data creation error: {e}")
-
-# Initialize database on startup
-init_database()
-
-# Global variables
-camera = None
-camera_lock = threading.Lock()
-current_frame = None
-detection_data = {
-    "vehicle_type": "",
-    "plate_number": "",
-    "violations": [],
-    "confidence": 0,
-    "timestamp": "",
-    "status": "offline",
-    "signal_state": "red",
-    "speed": 0,
-    "helmet_detected": None
-}
-
-# Traffic Signal Control
-arduino = None
-signal_state = "red"
-
-def connect_arduino():
-    """Connect to Arduino for traffic signal control"""
-    global arduino
-    try:
-        if ARDUINO_AVAILABLE:
-            arduino = serial.Serial('COM3', 9600, timeout=1)
-            logger.info("✅ Arduino connected for traffic control")
-            return True
-    except Exception as e:
-        logger.warning(f"⚠️ Arduino not connected: {e}")
-    return False
-
-def control_traffic_signal(color):
-    """Send signal to Arduino to control traffic light"""
-    global signal_state
-    try:
-        if arduino and arduino.is_open:
-            arduino.write(color.encode())
-            signal_state = color
-            logger.info(f"🚦 Traffic signal changed to: {color.upper()}")
-            return True
-    except Exception as e:
-        logger.warning(f"Signal control error: {e}")
-    signal_state = color
-    return False
-
-def auto_cycle_signals():
-    """Auto-cycle traffic signals for demo"""
-    while True:
-        control_traffic_signal("G")
-        time.sleep(10)  # Green for 10 seconds
-        control_traffic_signal("Y")
-        time.sleep(3)  # Yellow for 3 seconds
-        control_traffic_signal("R")
-        time.sleep(15)  # Red for 15 seconds
-
-# Fine amounts for different violations (as per Indian Traffic Rules)
-VIOLATION_FINES = {
-    "No Helmet": 500,
-    "Over Speeding": 1000,
-    "Red Light Jump": 1000,
-    "Signal violation (Red)": 1000,
-    "Wrong Lane Driving": 500,
-    "Triple Riding": 500,
-    "Using Mobile": 1000,
-    "No Seatbelt": 200,
-    "Illegal Parking": 200,
-    "Driving Without License": 500,
-    "Vehicle Without Registration": 1000,
-    "Overloading": 2000,
-    "Running Red Light": 1000,
-    "Dangerous Driving": 1000,
-    "Jumping Signal": 1000,
-    "Invalid plate format": 100,
-    "Check helmet compliance": 500,
-    "Check seatbelt": 200,
-}
-
-def calculate_fine(violations):
-    """Calculate fine amount based on violations"""
-    total = 0
-    violation_list = violations if isinstance(violations, list) else [violations]
+def preprocess_image(image):
+    """
+    LEARN: Image preprocessing
+    - Grayscale conversion
+    - Contrast enhancement (CLAHE)
+    """
+    if image is None:
+        return None
     
-    for v in violation_list:
-        # Check exact match first
-        if v in VIOLATION_FINES:
-            total += VIOLATION_FINES[v]
-        else:
-            # Check partial match
-            for key in VIOLATION_FINES:
-                if key.lower() in v.lower() or v.lower() in key.lower():
-                    total += VIOLATION_FINES[key]
-                    break
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8,8))
+    enhanced = clahe.apply(gray)
+    return enhanced
+
+def detect_roi(image, min_area=1000):
+    """
+    LEARN: Region of Interest Detection
+    - Find contours
+    - Filter by area and aspect ratio
+    """
+    if image is None:
+        return []
     
-    return total if total > 0 else 100  # Minimum fine
+    blurred = cv2.bilateralFilter(image, 11, 17, 17)
+    edged = cv2.Canny(blurred, 30, 200)
+    contours, _ = cv2.findContours(edged.copy(), cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
+    
+    rois = []
+    for contour in contours:
+        x, y, w, h = cv2.boundingRect(contour)
+        area = w * h
+        aspect_ratio = w / float(h) if h > 0 else 0
+        if area > min_area and 1.5 < aspect_ratio < 6:
+            rois.append((x, y, w, h))
+    
+    return rois
 
-# Initialize Arduino
-connect_arduino()
-
-def log_system_event(event_type, description, data=None):
-    """Log system events to database"""
-    try:
-        conn = sqlite3.connect('traffic_system.db')
-        cursor = conn.cursor()
-        cursor.execute('''
-            INSERT INTO system_logs (event_type, description, data)
-            VALUES (?, ?, ?)
-        ''', (event_type, description, json.dumps(data) if data else None))
-        conn.commit()
-        conn.close()
-    except Exception as e:
-        logger.error(f"Logging error: {e}")
-
-def clean_plate_text(text):
-    """Clean license plate text"""
-    cleaned = re.sub(r'[^A-Za-z0-9]', '', text.upper())
-    return cleaned if 4 <= len(cleaned) <= 12 else ""
-
-def preprocess_plate_for_ocr(crop):
-    """Enhanced preprocessing for Indian license plates"""
-    try:
-        # Apply bilateral filter to reduce noise while keeping edges
-        denoised = cv2.bilateralFilter(crop, 9, 75, 75)
-        
-        # Convert to grayscale if not already
-        if len(denoised.shape) == 3:
-            gray = cv2.cvtColor(denoised, cv2.COLOR_BGR2GRAY)
-        else:
-            gray = denoised
-        
-        # Apply CLAHE for contrast enhancement
-        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8,8))
-        enhanced = clahe.apply(gray)
-        
-        # Apply adaptive thresholding
-        thresh = cv2.adaptiveThreshold(enhanced, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, 
-                                        cv2.THRESH_BINARY, 11, 2)
-        
-        # Denoise again
-        final = cv2.fastNlMeansDenoising(thresh, None, 10, 7, 21)
-        
-        return final
-    except Exception as e:
-        logger.error(f"Plate preprocessing error: {e}")
-        return crop
-
-def detect_helmet(frame, bbox):
-    """Detect if rider is wearing helmet using YOLO"""
-    try:
-        if not yolo_model:
-            return True  # Assume helmet if no model
-        
-        # Detect persons in the region
-        results = yolo_model(frame, verbose=False, classes=[0])  # class 0 = person
-        
-        # For now, check if there's a motorcycle + person nearby
-        vehicle_results = yolo_model(frame, verbose=False, classes=[3, 4, 6, 8])  # motorcycle, bicycle, car, bus
-        
-        has_vehicle = len(vehicle_results[0].boxes) > 0
-        has_person = len(results[0].boxes) > 0
-        
-        # If motorcycle with person but no helmet detected (simplified)
-        if has_vehicle and has_person:
-            # In production, you'd use a custom helmet detection model
-            return False  # Flag for helmet check
-        
-        return True
-    except Exception as e:
-        logger.error(f"Helmet detection error: {e}")
-        return True
-
-def calculate_speed(frame1, frame2, time_diff, pixel_to_meter=0.02):
-    """Calculate vehicle speed between two frames"""
-    try:
-        # Use template matching or centroid tracking
-        gray1 = cv2.cvtColor(frame1, cv2.COLOR_BGR2GRAY)
-        gray2 = cv2.cvtColor(frame2, cv2.COLOR_BGR2GRAY)
-        
-        # Calculate optical flow
-        flow = cv2.calcOpticalFlowFarneback(gray1, gray2, None, 0.5, 3, 15, 3, 5, 1.2, 0)
-        
-        # Get average flow magnitude
-        magnitude = np.sqrt(flow[..., 0]**2 + flow[..., 1]**2)
-        avg_flow = np.mean(magnitude)
-        
-        # Convert to km/h (assuming 30 FPS and 10m per pixel as baseline)
-        speed = (avg_flow * pixel_to_meter * 3.6 * 30) / time_diff
-        return speed
-    except:
-        return 0
-
-# Speed tracking
-speed_history = deque(maxlen=10)
-last_frame_for_speed = None
-last_time_for_speed = time.time()
+# ============================================================
+# VEHICLE DETECTION - LEARN: YOLO Object Detection
+# ============================================================
 
 def detect_vehicles(frame):
-    """Enhanced vehicle detection"""
-    if not yolo_model:
-        return "", 0
+    """
+    LEARN: Object Detection with YOLO
+    - Uses pre-trained COCO model
+    - Detects: car, truck, bus, motorcycle
+    """
+    if not yolo_model or frame is None:
+        return "", 0, None
     
     try:
         results = yolo_model(frame, verbose=False)[0]
         best_vehicle = ""
         best_conf = 0
+        best_box = None
         
-        vehicles = ['car', 'truck', 'bus', 'motorcycle', 'bicycle']
+        vehicle_classes = {
+            2: 'car', 3: 'motorcycle', 5: 'bus', 7: 'truck', 1: 'bicycle',
+        }
         
         for box in results.boxes:
             cls = int(box.cls)
             conf = float(box.conf)
             label = results.names[cls]
             
-            if label in vehicles and conf > best_conf:
+            if label in vehicle_classes.values() and conf > best_conf:
                 best_vehicle = label
                 best_conf = conf
+                best_box = box.xyxy[0].cpu().numpy()
         
-        return best_vehicle, best_conf
+        return best_vehicle, best_conf, best_box
     except Exception as e:
-        logger.error(f"Detection error: {e}")
-        return "", 0
+        return "", 0, None
+
+def draw_detection(frame, vehicle, plate, violations, conf):
+    """
+    LEARN: Drawing on OpenCV frames
+    - Bounding boxes
+    - Text annotations
+    """
+    if frame is None:
+        return frame
+    
+    height, width = frame.shape[:2]
+    
+    if vehicle:
+        cv2.rectangle(frame, (10, 10), (300, 80), (0, 255, 0), 2)
+        cv2.putText(frame, f"Vehicle: {vehicle}", (15, 35), 
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+        cv2.putText(frame, f"Confidence: {conf:.1f}%", (15, 60), 
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+    
+    if plate:
+        cv2.rectangle(frame, (width - 250, 10), (width - 10, 50), (0, 255, 255), -1)
+        cv2.putText(frame, f"Plate: {plate}", (width - 240, 35), 
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 2)
+    
+    if violations:
+        y_offset = 100
+        for v in violations:
+            cv2.rectangle(frame, (10, y_offset), (400, y_offset + 30), (0, 0, 255), -1)
+            cv2.putText(frame, f"VIOLATION: {v}", (15, y_offset + 22), 
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+            y_offset += 40
+    
+    mode_text = "DEMO MODE" if DEMO_MODE else "LIVE CAMERA"
+    cv2.rectangle(frame, (width - 120, height - 40), (width - 10, height - 10), (255, 0, 0), -1)
+    cv2.putText(frame, mode_text, (width - 115, height - 18), 
+                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2)
+    
+    return frame
+
+# ============================================================
+# LICENSE PLATE OCR - LEARN: OCR with EasyOCR
+# ============================================================
+
+def clean_plate_text(text):
+    """LEARN: Text cleaning for license plates"""
+    cleaned = re.sub(r'[^A-Za-z0-9]', '', text.upper())
+    if 4 <= len(cleaned) <= 12:
+        return cleaned
+    return ""
+
+def preprocess_plate_region(crop):
+    """LEARN: Preprocessing for plate images"""
+    if crop is None or crop.size == 0:
+        return None
+    
+    try:
+        if len(crop.shape) == 2:
+            crop = cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR)
+        
+        gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+        denoised = cv2.bilateralFilter(gray, 9, 75, 75)
+        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8,8))
+        enhanced = clahe.apply(denoised)
+        thresh = cv2.adaptiveThreshold(
+            enhanced, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+            cv2.THRESH_BINARY, 11, 2
+        )
+        return thresh
+    except:
+        return None
 
 def detect_plate(frame):
-    """Enhanced plate detection with OCR"""
-    if not reader:
+    """
+    LEARN: OCR Pipeline
+    1. Preprocess image
+    2. Detect ROI regions
+    3. Run OCR on regions
+    4. Validate results
+    """
+    if not reader or frame is None:
         return ""
     
     try:
-        # Convert to grayscale and enhance
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        enhanced = cv2.equalizeHist(gray)
+        processed = preprocess_image(frame)
+        if processed is None:
+            return ""
         
-        # Run OCR
-        results = reader.readtext(enhanced, detail=1)
-        
+        rois = detect_roi(processed, min_area=500)
         best_text = ""
         best_conf = 0
         
+        results = reader.readtext(processed, detail=1)
         for bbox, text, conf in results:
             if conf > 0.5:
                 cleaned = clean_plate_text(text)
-                if cleaned and conf > best_conf:
+                if cleaned and len(cleaned) >= 4 and conf > best_conf:
                     best_text = cleaned
                     best_conf = conf
         
+        for x, y, w, h in rois[:5]:
+            roi = processed[y:y+h, x:x+w]
+            if roi.size > 0:
+                preprocessed_roi = preprocess_plate_region(roi)
+                if preprocessed_roi is not None:
+                    roi_results = reader.readtext(preprocessed_roi, detail=1)
+                    for bbox, text, conf in roi_results:
+                        if conf > 0.4:
+                            cleaned = clean_plate_text(text)
+                            if cleaned and len(cleaned) >= 4 and conf > best_conf:
+                                best_text = cleaned
+                                best_conf = conf
+        
         return best_text
     except Exception as e:
-        logger.error(f"OCR error: {e}")
         return ""
 
-def process_frame(frame):
-    """Process frame for detections with real violation checking"""
-    global last_frame_for_speed, last_time_for_speed
-    
-    vehicle_type, confidence = detect_vehicles(frame)
-    plate_number = detect_plate(frame)
+# ============================================================
+# VIOLATION & FINE - LEARN: Rule-based Detection
+# ============================================================
+
+def detect_violations(vehicle, plate, speed):
+    """LEARN: Rule-based violation detection"""
     violations = []
-    speed = 0
-    helmet_detected = True
     
-    # Real violation detection
-    if vehicle_type == "motorcycle":
-        # Check helmet - simplified (would need custom model for production)
-        helmet_detected = detect_helmet(frame, None)
-        if not helmet_detected:
-            violations.append("No Helmet")
+    if vehicle == "motorcycle":
+        violations.append("Check Helmet")
     
-    if vehicle_type == "car":
-        # Check for seatbelt compliance
-        if confidence > 0.8:
-            violations.append("Check seatbelt")
+    if speed > 50:
+        violations.append(f"Over Speeding ({int(speed)} km/h)")
     
-    # Speed detection
-    if last_frame_for_speed is not None:
+    if plate and len(plate) < 6:
+        violations.append("Invalid Plate")
+    
+    return violations
+
+def calculate_fine(violations):
+    """LEARN: Fine calculation"""
+    total = 0
+    for v in violations:
+        for key, amount in VIOLATION_FINES.items():
+            if key.lower() in v.lower():
+                total += amount
+                break
+    return total if total > 0 else 100
+
+# ============================================================
+# VEHICLE TRACKING - LEARN: Simple Tracking
+# ============================================================
+
+class VehicleTracker:
+    """LEARN: Simple vehicle tracking"""
+    def __init__(self, max_history=30):
+        self.tracked = {}
+        self.max_history = max_history
+    
+    def update(self, plate, position):
+        if not plate:
+            return
         current_time = time.time()
-        time_diff = current_time - last_time_for_speed
-        if time_diff > 0:
-            speed = calculate_speed(last_frame_for_speed, frame, time_diff)
-            speed_history.append(speed)
-            
-            # Check for over-speeding (threshold: 50 km/h for city)
-            avg_speed = sum(speed_history) / len(speed_history) if speed_history else 0
-            if avg_speed > 50 and vehicle_type:
-                violations.append(f"Over Speeding ({int(avg_speed)} km/h)")
+        if plate not in self.tracked:
+            self.tracked[plate] = []
+        self.tracked[plate].append((current_time, position))
+        if len(self.tracked[plate]) > self.max_history:
+            self.tracked[plate] = self.tracked[plate][-self.max_history:]
     
-    last_frame_for_speed = frame.copy()
-    last_time_for_speed = time.time()
+    def get_count(self):
+        return len(self.tracked)
     
-    # Red light detection (if signal is red and vehicle crosses stop line)
-    if signal_state == "red" and vehicle_type:
-        # Simplified - in production would use line detection + tracking
-        violations.append("Signal violation (Red)")
-    
-    # Suspicious plate format
-    if plate_number and len(plate_number) < 6:
-        violations.append("Invalid plate format")
-    
-    return vehicle_type, plate_number, violations, confidence, speed, helmet_detected
+    def get_all(self):
+        return list(self.tracked.keys())
+
+# ============================================================
+# DATABASE
+# ============================================================
+
+def init_database():
+    """LEARN: SQLite initialization"""
+    try:
+        conn = sqlite3.connect('traffic_system.db')
+        cursor = conn.cursor()
+        
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS challans (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                challan_id TEXT UNIQUE,
+                owner_name TEXT,
+                vehicle_type TEXT,
+                plate_number TEXT,
+                violations TEXT,
+                fine_amount REAL,
+                status TEXT DEFAULT 'pending',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                photo_path TEXT
+            )
+        ''')
+        
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS system_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                event_type TEXT,
+                description TEXT
+            )
+        ''')
+        
+        conn.commit()
+        conn.close()
+        logger.info("Database initialized")
+    except Exception as e:
+        logger.error(f"Database error: {e}")
+
+def log_event(event_type, description):
+    try:
+        conn = sqlite3.connect('traffic_system.db')
+        cursor = conn.cursor()
+        cursor.execute(
+            "INSERT INTO system_logs (event_type, description) VALUES (?, ?)",
+            (event_type, description)
+        )
+        conn.commit()
+        conn.close()
+    except:
+        pass
+
+# ============================================================
+# GLOBAL STATE
+# ============================================================
+
+camera = None
+camera_lock = threading.Lock()
+current_frame = None
+tracker = VehicleTracker()
+
+detection_data = {
+    "mode": "demo" if DEMO_MODE else "camera",
+    "vehicle_type": "",
+    "plate_number": "",
+    "violations": [],
+    "fine_amount": 0,
+    "confidence": 0,
+    "speed": 0,
+    "timestamp": "",
+    "status": "offline",
+    "vehicles_tracked": 0,
+}
+
+# ============================================================
+# CAMERA/DEMO THREAD
+# ============================================================
 
 def camera_thread():
-    """Enhanced camera loop with better error handling"""
-    global current_frame, detection_data, camera
+    if DEMO_MODE:
+        run_demo_mode()
+    else:
+        run_camera_mode()
+
+def run_demo_mode():
+    """
+    LEARN: Demo mode - process sample images
+    Works without camera hardware
+    """
+    global current_frame, detection_data
     
-    # Find and open camera
+    logger.info("Running in DEMO MODE")
+    log_event("system", "Demo mode started")
+    
+    image_index = 0
+    
+    while True:
+        with camera_lock:
+            if detection_data["status"] == "stopping":
+                break
+        
+        image_path = DEMO_IMAGES[image_index % len(DEMO_IMAGES)]
+        
+        if os.path.exists(image_path):
+            frame = cv2.imread(image_path)
+            
+            if frame is not None:
+                vehicle, conf, box = detect_vehicles(frame)
+                plate = detect_plate(frame)
+                violations = detect_violations(vehicle, plate, 30)
+                fine = calculate_fine(violations)
+                tracker.update(plate, box)
+                
+                processed_frame = draw_detection(frame, vehicle, plate, violations, conf * 100)
+                
+                with camera_lock:
+                    current_frame = processed_frame
+                    detection_data.update({
+                        "vehicle_type": vehicle,
+                        "plate_number": plate,
+                        "violations": violations,
+                        "fine_amount": fine,
+                        "confidence": round(conf * 100, 1),
+                        "speed": 30,
+                        "timestamp": datetime.now().strftime("%H:%M:%S"),
+                        "status": "online",
+                        "vehicles_tracked": tracker.get_count()
+                    })
+                
+                if plate:
+                    log_event("detection", f"Plate: {plate}, Vehicle: {vehicle}")
+        
+        image_index += 1
+        time.sleep(3)
+
+def run_camera_mode():
+    """Real camera processing"""
+    global camera, current_frame, detection_data
+    
     camera_found = False
     for i in range(5):
         try:
             camera = cv2.VideoCapture(i)
             if camera.isOpened():
-                ret, test_frame = camera.read()
+                ret, _ = camera.read()
                 if ret:
-                    logger.info(f"✅ Camera {i} working")
+                    logger.info(f"Camera {i} working")
                     camera_found = True
-                    log_system_event("camera", f"Camera {i} started successfully")
                     break
                 camera.release()
         except:
             continue
     
     if not camera_found:
-        logger.error("❌ No camera found")
+        logger.warning("No camera found, switching to demo mode")
         with camera_lock:
-            detection_data["status"] = "no_camera"
-        log_system_event("camera", "No camera found")
+            detection_data["status"] = "demo_fallback"
+        run_demo_mode()
         return
     
-    # Configure camera
     camera.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
     camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-    camera.set(cv2.CAP_PROP_FPS, 20)
     
     frame_count = 0
     
-    try:
-        while True:
-            with camera_lock:
-                if detection_data["status"] == "stopping":
-                    break
-            
-            ret, frame = camera.read()
-            if not ret:
-                time.sleep(0.1)
-                continue
-            
-            # Update current frame
-            with camera_lock:
-                current_frame = frame.copy()
-                detection_data["status"] = "online"
-            
-            # Process every 20th frame for detection
-            frame_count += 1
-            if frame_count % 20 == 0:
-                try:
-                    vehicle, plate, violations, conf, speed, helmet = process_frame(frame)
-                    
-                    with camera_lock:
-                        detection_data.update({
-                            "vehicle_type": vehicle,
-                            "plate_number": plate,
-                            "violations": violations,
-                            "confidence": round(conf * 100, 1),
-                            "timestamp": datetime.now().strftime("%H:%M:%S"),
-                            "status": "online",
-                            "speed": round(speed, 1),
-                            "helmet_detected": helmet
-                        })
-                    
-                    if plate:
-                        logger.info(f"🚗 Plate: {plate}, Violations: {violations}")
-                        log_system_event("detection", "Vehicle detected", {
-                            "plate": plate,
-                            "vehicle": vehicle,
-                            "violations": violations,
-                            "speed": speed
-                        })
-                
-                except Exception as e:
-                    logger.error(f"Detection error: {e}")
-            
-            time.sleep(0.05)  # 20 FPS
-    
-    except Exception as e:
-        logger.error(f"Camera error: {e}")
-        log_system_event("camera", f"Camera error: {e}")
-    
-    finally:
-        if camera:
-            camera.release()
+    while True:
         with camera_lock:
-            detection_data["status"] = "offline"
-        logger.info("📹 Camera stopped")
-        log_system_event("camera", "Camera stopped")
+            if detection_data["status"] == "stopping":
+                break
+        
+        ret, frame = camera.read()
+        if not ret:
+            time.sleep(0.1)
+            continue
+        
+        with camera_lock:
+            current_frame = frame.copy()
+            detection_data["status"] = "online"
+        
+        frame_count += 1
+        if frame_count % 10 == 0:
+            vehicle, conf, box = detect_vehicles(frame)
+            plate = detect_plate(frame)
+            violations = detect_violations(vehicle, plate, 30)
+            fine = calculate_fine(violations)
+            tracker.update(plate, box)
+            
+            with camera_lock:
+                detection_data.update({
+                    "vehicle_type": vehicle,
+                    "plate_number": plate,
+                    "violations": violations,
+                    "fine_amount": fine,
+                    "confidence": round(conf * 100, 1),
+                    "timestamp": datetime.now().strftime("%H:%M:%S"),
+                    "vehicles_tracked": tracker.get_count()
+                })
+        
+        time.sleep(0.05)
+    
+    if camera:
+        camera.release()
 
-# Database functions with proper error handling
-def save_challan_to_db(challan_data):
-    """Save challan to database with proper error handling"""
-    try:
-        conn = sqlite3.connect('traffic_system.db')
-        cursor = conn.cursor()
-        
-        cursor.execute('''
-            INSERT INTO challans (challan_id, owner_name, vehicle_type, plate_number, 
-                                violations, fine_amount, status, admin_notes)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (
-            challan_data['challan_id'],
-            challan_data['owner_name'],
-            challan_data['vehicle_type'],
-            challan_data['plate_number'],
-            challan_data['violations'],
-            challan_data['fine_amount'],
-            'pending',
-            ''
-        ))
-        
-        conn.commit()
-        conn.close()
-        logger.info(f"✅ Challan saved: {challan_data['challan_id']}")
-        log_system_event("challan", f"New challan created: {challan_data['challan_id']}", challan_data)
-        return True
-    except Exception as e:
-        logger.error(f"Database save error: {e}")
-        return False
+# ============================================================
+# FLASK ROUTES
+# ============================================================
 
-def get_admin_stats():
-    """Get statistics for admin dashboard with chart data"""
-    try:
-        conn = sqlite3.connect('traffic_system.db')
-        cursor = conn.cursor()
-        
-        # Get total challans
-        cursor.execute("SELECT COUNT(*) FROM challans")
-        total_challans = cursor.fetchone()[0]
-        
-        # Get pending challans
-        cursor.execute("SELECT COUNT(*) FROM challans WHERE status = 'pending'")
-        pending_challans = cursor.fetchone()[0]
-        
-        # Get paid challans
-        cursor.execute("SELECT COUNT(*) FROM challans WHERE status = 'paid'")
-        paid_challans = cursor.fetchone()[0]
-        
-        # Get sent challans
-        cursor.execute("SELECT COUNT(*) FROM challans WHERE status = 'sent'")
-        sent_challans = cursor.fetchone()[0]
-        
-        # Get total pending amount
-        cursor.execute("SELECT SUM(fine_amount) FROM challans WHERE status = 'pending'")
-        total_pending_amount = cursor.fetchone()[0] or 0
-        
-        # Get total collected amount
-        cursor.execute("SELECT SUM(fine_amount) FROM challans WHERE status = 'paid'")
-        total_collected = cursor.fetchone()[0] or 0
-        
-        # Get vehicle type distribution
-        cursor.execute("""
-            SELECT vehicle_type, COUNT(*) as count 
-            FROM challans 
-            WHERE vehicle_type IS NOT NULL 
-            GROUP BY vehicle_type
-        """)
-        vehicle_distribution = dict(cursor.fetchall())
-        
-        # Get violation types
-        cursor.execute("""
-            SELECT violations, COUNT(*) as count 
-            FROM challans 
-            WHERE violations IS NOT NULL AND violations != ''
-            GROUP BY violations
-        """)
-        violation_distribution = {row[0]: row[1] for row in cursor.fetchall()}
-        
-        conn.close()
-        
-        return {
-            'total_challans': total_challans,
-            'pending_challans': pending_challans,
-            'paid_challans': paid_challans,
-            'sent_challans': sent_challans,
-            'total_pending_amount': total_pending_amount,
-            'total_collected': total_collected,
-            'vehicle_distribution': vehicle_distribution,
-            'violation_distribution': violation_distribution
-        }
-    except Exception as e:
-        logger.error(f"Stats error: {e}")
-        return {
-            'total_challans': 0,
-            'pending_challans': 0,
-            'paid_challans': 0,
-            'sent_challans': 0,
-            'total_pending_amount': 0,
-            'total_collected': 0,
-            'vehicle_distribution': {},
-            'violation_distribution': {}
-        }
-
-def get_all_challans():
-    """Get all challans for admin panel"""
-    try:
-        conn = sqlite3.connect('traffic_system.db')
-        cursor = conn.cursor()
-        
-        cursor.execute('''
-            SELECT id, challan_id, owner_name, vehicle_type, plate_number, 
-                   violations, fine_amount, status, created_at, admin_notes, photo_path
-            FROM challans ORDER BY created_at DESC
-        ''')
-        
-        challans = []
-        for row in cursor.fetchall():
-            challans.append({
-                'id': row[0],
-                'challan_id': row[1],
-                'owner_name': row[2],
-                'vehicle_type': row[3],
-                'plate_number': row[4],
-                'violations': row[5],
-                'fine_amount': row[6],
-                'status': row[7],
-                'created_at': row[8],
-                'admin_notes': row[9] or '',
-                'photo_path': row[10] or ''
-            })
-        
-        conn.close()
-        return challans
-    except Exception as e:
-        logger.error(f"Get challans error: {e}")
-        return []
-
-@app.route("/api/calculate_fine", methods=["POST"])
-def api_calculate_fine():
-    """Calculate fine based on violations"""
-    try:
-        data = request.get_json()
-        violations = data.get("violations", [])
-        fine = calculate_fine(violations)
-        return jsonify({
-            "status": "success",
-            "fine_amount": fine,
-            "breakdown": {v: VIOLATION_FINES.get(v, 0) for v in violations if v in VIOLATION_FINES}
-        })
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
-
-def get_system_logs(limit=100):
-    """Get recent system logs"""
-    try:
-        conn = sqlite3.connect('traffic_system.db')
-        cursor = conn.cursor()
-        
-        cursor.execute('''
-            SELECT timestamp, event_type, description, data
-            FROM system_logs ORDER BY timestamp DESC LIMIT ?
-        ''', (limit,))
-        
-        logs = []
-        for row in cursor.fetchall():
-            logs.append({
-                'timestamp': row[0],
-                'event_type': row[1],
-                'description': row[2],
-                'data': json.loads(row[3]) if row[3] else None
-            })
-        
-        conn.close()
-        return logs
-    except Exception as e:
-        logger.error(f"Get logs error: {e}")
-        return []
-
-# Flask routes
 @app.route("/")
 def index():
     return render_template("index.html")
@@ -714,134 +548,25 @@ def index():
 def admin_panel():
     return render_template("admin.html")
 
-@app.route("/api/login", methods=["POST"])
-def admin_login():
-    """Admin authentication"""
-    data = request.get_json()
-    password = data.get("password", "")
-    
-    if password == ADMIN_PASSWORD:
-        session["admin_authenticated"] = True
-        log_system_event("auth", "Admin logged in")
-        return jsonify({"status": "success", "message": "Login successful"})
-    
-    log_system_event("auth", "Failed login attempt")
-    return jsonify({"status": "error", "message": "Invalid password"})
-
-@app.route("/api/logout", methods=["POST"])
-def admin_logout():
-    """Admin logout"""
-    session.pop("admin_authenticated", None)
-    return jsonify({"status": "success", "message": "Logged out"})
-
-@app.route("/api/check_auth")
-def check_auth():
-    """Check if admin is authenticated"""
-    return jsonify({"authenticated": session.get("admin_authenticated", False)})
-
-@app.route("/api/signal/control", methods=["POST"])
-def control_signal():
-    """Control traffic signal manually"""
-    if not session.get("admin_authenticated"):
-        return jsonify({"status": "error", "message": "Unauthorized"}), 401
-    
-    data = request.get_json()
-    color = data.get("color", "red").upper()
-    
-    if color in ["R", "G", "Y"]:
-        control_traffic_signal(color)
-        log_system_event("signal", f"Signal manually set to {color}")
-        return jsonify({"status": "success", "signal": color})
-    
-    return jsonify({"status": "error", "message": "Invalid signal"})
-
-@app.route("/api/signal/auto", methods=["POST"])
-def auto_signal():
-    """Start auto-cycling signals"""
-    if not session.get("admin_authenticated"):
-        return jsonify({"status": "error", "message": "Unauthorized"}), 401
-    
-    try:
-        thread = threading.Thread(target=auto_cycle_signals, daemon=True)
-        thread.start()
-        log_system_event("signal", "Auto signal cycle started")
-        return jsonify({"status": "success", "message": "Auto signal started"})
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
-
-@app.route("/api/signal/status")
-def get_signal_status():
-    """Get current signal status"""
-    return jsonify({"signal": signal_state})
-
 @app.route("/start_camera")
 def start_camera():
     with camera_lock:
         if detection_data["status"] in ["online", "starting"]:
-            return jsonify({"status": "info", "message": "Camera already running"})
-        
+            return jsonify({"status": "info", "message": "Already running"})
         detection_data["status"] = "starting"
     
-    try:
-        thread = threading.Thread(target=camera_thread, daemon=True)
-        thread.start()
-        
-        # Wait for startup
-        time.sleep(2)
-        
-        with camera_lock:
-            status = detection_data["status"]
-        
-        if status == "online":
-            return jsonify({"status": "success", "message": "Camera started"})
-        elif status == "no_camera":
-            return jsonify({"status": "error", "message": "No camera found"})
-        else:
-            return jsonify({"status": "error", "message": "Camera failed to start"})
+    thread = threading.Thread(target=camera_thread, daemon=True)
+    thread.start()
     
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
+    time.sleep(2)
+    return jsonify({"status": "success", "message": "Started", "mode": detection_data["mode"]})
 
 @app.route("/stop_camera")
 def stop_camera():
     with camera_lock:
         detection_data["status"] = "stopping"
-    
     time.sleep(1)
-    log_system_event("camera", "Camera stopped by user")
-    return jsonify({"status": "success", "message": "Camera stopped"})
-
-@app.route("/restart_system")
-def restart_system():
-    try:
-        # Stop camera
-        with camera_lock:
-            detection_data["status"] = "stopping"
-        
-        time.sleep(1)
-        
-        # Reset data
-        with camera_lock:
-            detection_data.update({
-                "vehicle_type": "",
-                "plate_number": "",
-                "violations": [],
-                "confidence": 0,
-                "timestamp": "",
-                "status": "starting"
-            })
-        
-        # Start new camera thread
-        thread = threading.Thread(target=camera_thread, daemon=True)
-        thread.start()
-        
-        time.sleep(2)
-        log_system_event("system", "System restarted by user")
-        return jsonify({"status": "success", "message": "System restarted"})
-    
-    except Exception as e:
-        logger.error(f"Restart error: {e}")
-        return jsonify({"status": "error", "message": str(e)})
+    return jsonify({"status": "success"})
 
 @app.route("/get_details")
 def get_details():
@@ -854,18 +579,10 @@ def video_feed():
         while True:
             with camera_lock:
                 frame = current_frame
-                status = detection_data["status"]
             
-            if frame is None or status != "online":
+            if frame is None:
                 placeholder = np.zeros((480, 640, 3), dtype=np.uint8)
-                if status == "starting":
-                    text = "Starting camera..."
-                elif status == "no_camera":
-                    text = "No camera found"
-                else:
-                    text = "Camera offline"
-                
-                cv2.putText(placeholder, text, (200, 240), 
+                cv2.putText(placeholder, "Starting...", (200, 240), 
                            cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2)
                 frame = placeholder
             
@@ -876,8 +593,7 @@ def video_feed():
                            b'Content-Type: image/jpeg\r\n\r\n' + buffer.tobytes() + b'\r\n')
             except:
                 pass
-            
-            time.sleep(0.05)
+            time.sleep(0.1)
     
     return Response(generate(), mimetype='multipart/x-mixed-replace; boundary=frame')
 
@@ -888,190 +604,121 @@ def generate_challan():
         challan_id = f"CH{datetime.now().strftime('%Y%m%d%H%M%S')}"
         
         violations = data.get("violations", "")
+        fine = float(data.get("fine_amount", 0))
+        if fine == 0 and violations:
+            violation_list = violations.split(", ") if isinstance(violations, str) else violations
+            fine = calculate_fine(violation_list)
         
-        # Auto-calculate fine if not provided
-        fine_amount = float(data.get("fine_amount", 0))
-        if fine_amount == 0 and violations:
-            fine_amount = calculate_fine(violations)
-        
-        # Capture violation photo if frame available
         photo_path = ""
         with camera_lock:
             if current_frame is not None:
-                timestamp = int(time.time())
-                photo_filename = f"violation_{timestamp}.jpg"
-                photo_path = os.path.join("static", photo_filename)
+                photo_path = f"static/violation_{int(time.time())}.jpg"
                 cv2.imwrite(photo_path, current_frame)
-                logger.info(f"📸 Violation photo saved: {photo_path}")
         
-        challan = {
-            "challan_id": challan_id,
-            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "owner_name": data.get("owner_name", ""),
-            "vehicle_type": data.get("vehicle_type", ""),
-            "plate_number": data.get("plate_number", ""),
-            "violations": violations,
-            "fine_amount": fine_amount,
-            "status": "pending",
-            "photo_path": photo_path
-        }
+        conn = sqlite3.connect('traffic_system.db')
+        cursor = conn.cursor()
+        cursor.execute('''
+            INSERT INTO challans (challan_id, owner_name, vehicle_type, plate_number,
+                                violations, fine_amount, photo_path)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        ''', (
+            challan_id,
+            data.get("owner_name", ""),
+            data.get("vehicle_type", ""),
+            data.get("plate_number", ""),
+            violations,
+            fine,
+            photo_path
+        ))
+        conn.commit()
+        conn.close()
         
-        # Save to database
-        if save_challan_to_db(challan):
-            log_system_event("challan", f"Challan generated: {challan_id}", {
-                "plate": data.get("plate_number"),
-                "fine": fine_amount,
-                "photo": photo_path
-            })
-            return jsonify({"status": "success", "challan": challan})
-        else:
-            return jsonify({"status": "error", "message": "Failed to save challan"})
-    
+        log_event("challan", f"Generated: {challan_id}")
+        return jsonify({"status": "success", "challan_id": challan_id, "fine": fine})
     except Exception as e:
-        logger.error(f"Generate challan error: {e}")
         return jsonify({"status": "error", "message": str(e)})
 
-# Admin API routes
 @app.route("/api/admin/stats")
 def admin_stats():
-    return jsonify(get_admin_stats())
+    try:
+        conn = sqlite3.connect('traffic_system.db')
+        cursor = conn.cursor()
+        
+        cursor.execute("SELECT COUNT(*) FROM challans")
+        total = cursor.fetchone()[0]
+        
+        cursor.execute("SELECT COUNT(*) FROM challans WHERE status = 'pending'")
+        pending = cursor.fetchone()[0]
+        
+        cursor.execute("SELECT COUNT(*) FROM challans WHERE status = 'paid'")
+        paid = cursor.fetchone()[0]
+        
+        cursor.execute("SELECT COUNT(*) FROM challans WHERE status = 'sent'")
+        sent = cursor.fetchone()[0]
+        
+        conn.close()
+        
+        return jsonify({
+            "total_challans": total,
+            "pending_challans": pending,
+            "paid_challans": paid,
+            "sent_challans": sent,
+            "vehicles_tracked": tracker.get_count()
+        })
+    except:
+        return jsonify({"total_challans": 0, "pending_challans": 0, "paid_challans": 0, "sent_challans": 0, "vehicles_tracked": 0})
 
 @app.route("/api/admin/challans")
 def admin_challans():
-    return jsonify(get_all_challans())
-
-@app.route("/api/admin/logs")
-def admin_logs():
-    return jsonify(get_system_logs())
-
-@app.route("/api/admin/update_challan", methods=["POST"])
-def update_challan():
-    try:
-        data = request.get_json()
-        challan_id = data.get('challan_id')
-        status = data.get('status')
-        admin_notes = data.get('admin_notes', '')
-        
-        conn = sqlite3.connect('traffic_system.db')
-        cursor = conn.cursor()
-        
-        cursor.execute('''
-            UPDATE challans 
-            SET status = ?, admin_notes = ?, updated_at = CURRENT_TIMESTAMP
-            WHERE challan_id = ?
-        ''', (status, admin_notes, challan_id))
-        
-        if status == 'paid':
-            cursor.execute('''
-                UPDATE challans 
-                SET payment_date = CURRENT_TIMESTAMP
-                WHERE challan_id = ?
-            ''', (challan_id,))
-        
-        conn.commit()
-        conn.close()
-        
-        log_system_event("challan", f"Challan {challan_id} updated to {status}", {
-            "challan_id": challan_id,
-            "status": status,
-            "admin_notes": admin_notes
-        })
-        
-        return jsonify({"status": "success", "message": "Challan updated successfully"})
-    
-    except Exception as e:
-        logger.error(f"Update error: {e}")
-        return jsonify({"status": "error", "message": str(e)})
-
-@app.route("/api/admin/send_challan", methods=["POST"])
-def send_challan():
-    try:
-        data = request.get_json()
-        challan_id = data.get('challan_id')
-        
-        conn = sqlite3.connect('traffic_system.db')
-        cursor = conn.cursor()
-        
-        cursor.execute('''
-            UPDATE challans 
-            SET status = 'sent', updated_at = CURRENT_TIMESTAMP
-            WHERE challan_id = ?
-        ''', (challan_id,))
-        
-        conn.commit()
-        conn.close()
-        
-        logger.info(f"📤 Challan {challan_id} sent to user")
-        log_system_event("challan", f"Challan {challan_id} sent to user")
-        return jsonify({"status": "success", "message": "Challan sent to user successfully"})
-    
-    except Exception as e:
-        logger.error(f"Send error: {e}")
-        return jsonify({"status": "error", "message": str(e)})
-
-@app.route("/api/admin/delete_challan", methods=["POST"])
-def delete_challan():
-    try:
-        data = request.get_json()
-        challan_id = data.get('challan_id')
-        
-        conn = sqlite3.connect('traffic_system.db')
-        cursor = conn.cursor()
-        
-        cursor.execute('DELETE FROM challans WHERE challan_id = ?', (challan_id,))
-        conn.commit()
-        conn.close()
-        
-        log_system_event("challan", f"Challan {challan_id} deleted")
-        return jsonify({"status": "success", "message": "Challan deleted successfully"})
-    
-    except Exception as e:
-        logger.error(f"Delete error: {e}")
-        return jsonify({"status": "error", "message": str(e)})
-
-@app.route("/api/admin/export_csv")
-def export_challans_csv():
-    """Export challans to CSV"""
-    if not session.get("admin_authenticated"):
-        return jsonify({"status": "error", "message": "Unauthorized"}), 401
-    
     try:
         conn = sqlite3.connect('traffic_system.db')
         cursor = conn.cursor()
-        
-        cursor.execute('''
-            SELECT challan_id, owner_name, vehicle_type, plate_number, 
-                   violations, fine_amount, status, created_at
-            FROM challans ORDER BY created_at DESC
-        ''')
-        
+        cursor.execute("SELECT * FROM challans ORDER BY created_at DESC")
         rows = cursor.fetchall()
         conn.close()
         
-        import csv
-        import io
-        
-        output = io.StringIO()
-        writer = csv.writer(output)
-        writer.writerow(['Challan ID', 'Owner Name', 'Vehicle Type', 'Plate Number', 
-                         'Violations', 'Fine Amount', 'Status', 'Created At'])
-        
+        challans = []
         for row in rows:
-            writer.writerow(row)
-        
-        return output.getvalue(), 200, {
-            'Content-Type': 'text/csv',
-            'Content-Disposition': 'attachment; filename=challans_export.csv'
-        }
-    
-    except Exception as e:
-        logger.error(f"Export error: {e}")
-        return jsonify({"status": "error", "message": str(e)})
+            challans.append({
+                "id": row[0],
+                "challan_id": row[1],
+                "owner_name": row[2],
+                "vehicle_type": row[3],
+                "plate_number": row[4],
+                "violations": row[5],
+                "fine_amount": row[6],
+                "status": row[7],
+                "created_at": row[8]
+            })
+        return jsonify(challans)
+    except:
+        return jsonify([])
+
+@app.route("/api/login", methods=["POST"])
+def login():
+    data = request.get_json()
+    if data.get("password") == ADMIN_PASSWORD:
+        session["admin"] = True
+        return jsonify({"status": "success"})
+    return jsonify({"status": "error", "message": "Invalid password"})
+
+@app.route("/api/check_auth")
+def check_auth():
+    return jsonify({"authenticated": session.get("admin", False)})
+
+# ============================================================
+# MAIN
+# ============================================================
 
 if __name__ == "__main__":
-    os.makedirs("templates", exist_ok=True)
-    print("🚀 Starting Enhanced Traffic Monitoring System...")
-    print(f"📊 Database: {os.path.abspath('traffic_system.db')}")
-    print(f"🌐 Admin Panel: http://127.0.0.1:5000/admin")
-    print(f"👁️ Monitor: http://127.0.0.1:5000/")
+    print("=" * 50)
+    print("  Smart Traffic Management System")
+    print("=" * 50)
+    print(f"  Mode: {'DEMO' if DEMO_MODE else 'CAMERA'}")
+    print(f"  Monitor: http://127.0.0.1:5000/")
+    print(f"  Admin: http://127.0.0.1:5000/admin")
+    print(f"  Password: {ADMIN_PASSWORD}")
+    print("=" * 50)
+    
+    init_database()
     app.run(debug=False, host="127.0.0.1", port=5000, threaded=True)
