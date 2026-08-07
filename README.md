@@ -16,7 +16,7 @@ python app.py
 ```
 
 - **Monitor**: http://127.0.0.1:5000/
-- **Admin**: http://127.0.0.1:5000/admin (password: `hackathon2026`)
+- **Admin**: http://127.0.0.1:5000/admin (set via `ADMIN_PASSWORD` env var, default: `hackathon2026`)
 
 ## Features
 
@@ -126,9 +126,21 @@ Smart-Traffic-Management/
 | `/stop_camera` | GET | Stop processing |
 | `/get_details` | GET | Get detection data |
 | `/generate_challan` | POST | Create challan |
-| `/api/admin/stats` | GET | Statistics |
-| `/api/admin/challans` | GET | All challans |
+| `/restart_system` | GET | Restart processing |
+| `/video_feed` | GET | MJPEG stream |
+| `/api/calculate_fine` | POST | Auto-calculate fine |
+| `/api/signal/control` | POST | Set traffic signal (G/Y/R) |
+| `/api/signal/status` | GET | Get signal status |
+| `/api/admin/stats` | GET | Dashboard statistics |
+| `/api/admin/challans` | GET | All challan records |
+| `/api/admin/logs` | GET | System logs |
+| `/api/admin/send_challan` | POST | Mark challan as sent |
+| `/api/admin/delete_challan` | POST | Delete a challan |
+| `/api/admin/update_challan` | POST | Update challan status/notes |
+| `/api/admin/export_csv` | GET | Export challans as CSV |
 | `/api/login` | POST | Admin login |
+| `/api/logout` | POST | Admin logout |
+| `/api/check_auth` | GET | Check auth status |
 
 ## Demo Mode
 
