@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>🛡️ Admin Panel - Pune Police Traffic System</title>
+    <title>Admin Panel - Pune Police Traffic System</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -601,9 +601,7 @@
                     <i class="fas fa-sign-in-alt"></i> Login
                 </button>
             </form>
-            <p style="margin-top: 1rem; color: var(--text-muted); font-size: 0.9rem;">
-                Default password: hackathon2026
-            </p>
+
         </div>
     </div>
 
@@ -770,7 +768,25 @@
     </div>
     </div>
 
+    <div id="notificationContainer"></div>
+
     <script>
+        const CSRF_TOKEN = '{{ csrf_token() }}';
+
+        function getCsrfHeaders() {
+            return {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': CSRF_TOKEN
+            };
+        }
+
+        function escapeHtml(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
         let allChallans = [];
 
         // Update time
@@ -782,15 +798,15 @@
 
         // Show notification
         function showNotification(message, type = 'success') {
+            const container = document.getElementById('notificationContainer') || document.body;
             const notification = document.createElement('div');
             notification.className = `notification ${type}`;
             notification.innerHTML = `<i class="fas fa-${type === 'success' ? 'check' : 'times'}"></i> ${message}`;
-            document.body.appendChild(notification);
-            
-            setTimeout(() => notification.classList.add('show'), 100);
+            container.appendChild(notification);
+            setTimeout(() => notification.classList.add('show'), 50);
             setTimeout(() => {
                 notification.classList.remove('show');
-                setTimeout(() => document.body.removeChild(notification), 300);
+                setTimeout(() => container.removeChild(notification), 300);
             }, 4000);
         }
 
@@ -909,7 +925,7 @@
             }
         }
 
-        // Display challans
+        // Display challans with XSS prevention
         function displayChallans(challans) {
             const tbody = document.getElementById('challansTableBody');
             
@@ -924,35 +940,46 @@
                 return;
             }
             
-            tbody.innerHTML = challans.map(challan => `
+            tbody.innerHTML = challans.map(challan => {
+                const safeId = escapeHtml(challan.challan_id);
+                const safeName = escapeHtml(challan.owner_name);
+                const safePlate = escapeHtml(challan.plate_number || 'N/A');
+                const safeVehicle = escapeHtml(challan.vehicle_type || 'N/A');
+                const safeViolations = escapeHtml(challan.violations || 'None');
+                const safeStatus = escapeHtml(challan.status);
+                const safeNotes = escapeHtml(challan.admin_notes || '');
+                const safePhoto = escapeHtml(challan.photo_path || '');
+                const dateStr = new Date(challan.created_at).toLocaleDateString('en-IN');
+
+                return `
                 <tr>
-                    <td><strong>${challan.challan_id}</strong></td>
-                    <td>${challan.owner_name}</td>
-                    <td><code>${challan.plate_number || 'N/A'}</code></td>
-                    <td>${challan.vehicle_type || 'N/A'}</td>
-                    <td>${challan.violations || 'None'}</td>
+                    <td><strong>${safeId}</strong></td>
+                    <td>${safeName}</td>
+                    <td><code>${safePlate}</code></td>
+                    <td>${safeVehicle}</td>
+                    <td>${safeViolations}</td>
                     <td>₹${challan.fine_amount}</td>
-                    <td><span class="status-badge status-${challan.status}">${challan.status}</span></td>
-                    <td>${new Date(challan.created_at).toLocaleDateString('en-IN')}</td>
+                    <td><span class="status-badge status-${safeStatus}">${safeStatus}</span></td>
+                    <td>${dateStr}</td>
                     <td>
-                        ${challan.photo_path ? `<img src="/${challan.photo_path}" class="photo-thumb" onclick="showPhoto('/${challan.photo_path}')">` : '-'}
+                        ${challan.photo_path ? `<img src="/${safePhoto}" class="photo-thumb" onclick="showPhoto('/${safePhoto}')">` : '-'}
                         ${challan.status === 'pending' ? `
-                            <button class="action-btn btn-send" onclick="sendChallan('${challan.challan_id}')">
+                            <button class="action-btn btn-send" onclick="sendChallan('${safeId}')">
                                 <i class="fas fa-paper-plane"></i>
                             </button>
                         ` : ''}
-                        <button class="action-btn btn-edit" onclick="openUpdateModal('${challan.challan_id}', '${challan.status}', '${(challan.admin_notes || '').replace(/'/g, "\\'")}')">
+                        <button class="action-btn btn-edit" onclick="openUpdateModal('${safeId}', '${safeStatus}', '${safeNotes.replace(/'/g, "\\'")}')">
                             <i class="fas fa-edit"></i>
                         </button>
-                        <button class="action-btn btn-delete" onclick="deleteChallan('${challan.challan_id}')">
+                        <button class="action-btn btn-delete" onclick="deleteChallan('${safeId}')">
                             <i class="fas fa-trash"></i>
                         </button>
                     </td>
                 </tr>
-            `).join('');
+            `}).join('');
         }
 
-        // Load system logs
+        // Load system logs with XSS prevention
         async function loadLogs() {
             try {
                 const response = await fetch('/api/admin/logs');
@@ -969,17 +996,21 @@
                     return;
                 }
                 
-                logsContainer.innerHTML = logs.slice(0, 20).map(log => `
+                logsContainer.innerHTML = logs.slice(0, 20).map(log => {
+                    const safeDesc = escapeHtml(log.description);
+                    const safeType = escapeHtml(log.event_type);
+                    const dateStr = new Date(log.timestamp).toLocaleString('en-IN');
+                    return `
                     <div class="log-item">
-                        <div class="log-icon log-${log.event_type}">
+                        <div class="log-icon log-${safeType}">
                             <i class="fas fa-${getLogIcon(log.event_type)}"></i>
                         </div>
                         <div class="log-content">
-                            <div class="log-time">${new Date(log.timestamp).toLocaleString('en-IN')}</div>
-                            <div class="log-desc">${log.description}</div>
+                            <div class="log-time">${dateStr}</div>
+                            <div class="log-desc">${safeDesc}</div>
                         </div>
                     </div>
-                `).join('');
+                `}).join('');
             } catch (error) {
                 console.error('Error loading logs:', error);
             }
@@ -1016,14 +1047,14 @@
             }
         }
 
-        // Send challan to user
+        // Send challan to user with CSRF protection
         async function sendChallan(challanId) {
             if (!confirm('Send this challan to the user?')) return;
             
             try {
                 const response = await fetch('/api/admin/send_challan', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: getCsrfHeaders(),
                     body: JSON.stringify({ challan_id: challanId })
                 });
                 
@@ -1040,14 +1071,14 @@
             }
         }
 
-        // Delete challan
+        // Delete challan with CSRF protection
         async function deleteChallan(challanId) {
             if (!confirm('Are you sure you want to delete this challan? This action cannot be undone.')) return;
             
             try {
                 const response = await fetch('/api/admin/delete_challan', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: getCsrfHeaders(),
                     body: JSON.stringify({ challan_id: challanId })
                 });
                 
@@ -1086,7 +1117,7 @@
             document.getElementById('photoModal').style.display = 'none';
         }
 
-        // Update challan
+        // Update challan with CSRF protection
         document.getElementById('updateForm').addEventListener('submit', async function(e) {
             e.preventDefault();
             
@@ -1097,7 +1128,7 @@
             try {
                 const response = await fetch('/api/admin/update_challan', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: getCsrfHeaders(),
                     body: JSON.stringify({
                         challan_id: challanId,
                         status: status,
@@ -1156,16 +1187,19 @@
             }
         }
 
-        // Login functionality
+        // Login functionality with rate limiting feedback
         document.getElementById('loginForm').addEventListener('submit', async function(e) {
             e.preventDefault();
             
             const password = document.getElementById('adminPassword').value;
+            const submitBtn = e.target.querySelector('button[type="submit"]');
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Logging in...';
             
             try {
                 const response = await fetch('/api/login', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: getCsrfHeaders(),
                     body: JSON.stringify({ password: password })
                 });
                 
@@ -1181,6 +1215,9 @@
                 }
             } catch (error) {
                 showNotification('Login failed', 'error');
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Login';
             }
         });
 
@@ -1200,14 +1237,17 @@
             }
         }
 
-        // Add logout button
+        // Add logout button with CSRF protection
         function addLogoutButton() {
             const headerActions = document.querySelector('.header-actions');
             const logoutBtn = document.createElement('button');
             logoutBtn.className = 'back-btn';
             logoutBtn.innerHTML = '<i class="fas fa-sign-out-alt"></i> Logout';
             logoutBtn.onclick = async () => {
-                await fetch('/api/logout', { method: 'POST' });
+                await fetch('/api/logout', {
+                    method: 'POST',
+                    headers: getCsrfHeaders()
+                });
                 location.reload();
             };
             headerActions.insertBefore(logoutBtn, headerActions.firstChild);

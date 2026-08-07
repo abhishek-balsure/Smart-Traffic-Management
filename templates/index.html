@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>🚦 Pune Police Vehicle Monitoring</title>
+    <title>Pune Police Vehicle Monitoring</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <style>
@@ -723,7 +723,7 @@
 <body>
     <div class="container">
         <div class="header">
-            <h1>🚦 Vehicle Monitoring System</h1>
+            <h1>Vehicle Monitoring System</h1>
             <p>Pune Police – Traffic Management Division</p>
         </div>
 
@@ -888,18 +888,33 @@
     </div>
 
     <script>
-        let updateInterval;
-        let vehicleDatabase = {}; // Will load from JSON
+        const CSRF_TOKEN = '{{ csrf_token() }}';
 
-        // Load vehicle database from JSON file
+        function getCsrfHeaders() {
+            return {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': CSRF_TOKEN
+            };
+        }
+
+        // Escape HTML to prevent XSS
+        function escapeHtml(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        let updateInterval;
+        let vehicleDatabase = {};
+
         async function loadVehicleDatabase() {
             try {
-                const response = await fetch('vehicle_database.json');
+                const response = await fetch('/static/vehicle_database.json');
                 vehicleDatabase = await response.json();
                 console.log('Vehicle database loaded successfully');
             } catch (error) {
                 console.error('Error loading vehicle database:', error);
-                // Fallback to embedded data
                 vehicleDatabase = {
                     "MH12AB1234": {
                         plateNumber: "MH12AB1234",
@@ -948,14 +963,15 @@
 
         // Show notification
         function showNotification(message, type = 'success') {
+            const container = document.getElementById('notificationContainer');
             const notification = document.createElement('div');
             notification.className = `notification ${type}`;
             notification.innerHTML = `<i class="fas fa-${type === 'success' ? 'check-circle' : 'exclamation-triangle'}"></i> ${message}`;
-            document.body.appendChild(notification);
-            notification.classList.add('show');
+            container.appendChild(notification);
+            setTimeout(() => notification.classList.add('show'), 50);
             setTimeout(() => {
                 notification.classList.remove('show');
-                setTimeout(() => document.body.removeChild(notification), 300);
+                setTimeout(() => container.removeChild(notification), 300);
             }, 3000);
         }
 
@@ -977,16 +993,17 @@
             }, 1000);
         }
 
-        // Display vehicle search results
+        // Display vehicle search results with XSS prevention
         function displayVehicleResults(plateNumber) {
             const vehicleData = vehicleDatabase[plateNumber];
             const vehicleCard = document.getElementById('vehicleCard');
 
             if (!vehicleData) {
+                const safePlate = escapeHtml(plateNumber);
                 vehicleCard.innerHTML = `
                     <div class="no-results">
                         <h2>❌ Vehicle Not Found</h2>
-                        <p>No records found for vehicle number: <strong>${plateNumber}</strong></p>
+                        <p>No records found for vehicle number: <strong>${safePlate}</strong></p>
                         <p>Please verify the number plate and try again.</p>
                     </div>
                 `;
@@ -994,14 +1011,25 @@
                 return;
             }
 
+            const safePlate = escapeHtml(vehicleData.plateNumber);
+            const safeName = escapeHtml(vehicleData.ownerName);
+            const safePhone = escapeHtml(vehicleData.phoneNumber);
+            const safeAddress = escapeHtml(vehicleData.ownerAddress || 'Not available');
+            const safeType = escapeHtml(vehicleData.vehicleType);
+            const safeBrand = escapeHtml(vehicleData.brand);
+            const safeModel = escapeHtml(vehicleData.model);
+            const safeYear = escapeHtml(vehicleData.year);
+            const safeStatus = escapeHtml(vehicleData.status);
+            const statusClass = vehicleData.status ? escapeHtml(vehicleData.status.toLowerCase()) : 'active';
+
             vehicleCard.innerHTML = `
                 <div class="vehicle-header">
-                    <div class="vehicle-plate-display">${vehicleData.plateNumber}</div>
+                    <div class="vehicle-plate-display">${safePlate}</div>
                     <div class="vehicle-status">
-                        <h2>${vehicleData.ownerName}</h2>
+                        <h2>${safeName}</h2>
                         <div>
-                            <span class="status-badge status-${vehicleData.status.toLowerCase()}">
-                                ${vehicleData.status}
+                            <span class="status-badge status-${statusClass}">
+                                ${safeStatus}
                             </span>
                         </div>
                     </div>
@@ -1010,27 +1038,30 @@
                 <div class="info-grid">
                     <div class="info-card">
                         <div class="info-title">📱 Contact Information</div>
-                        <div class="info-value">Phone: ${vehicleData.phoneNumber}</div>
-                        <div class="info-value">Address: ${vehicleData.ownerAddress || 'Not available'}</div>
+                        <div class="info-value">Phone: ${safePhone}</div>
+                        <div class="info-value">Address: ${safeAddress}</div>
                     </div>
                     <div class="info-card">
                         <div class="info-title">🚗 Vehicle Details</div>
-                        <div class="info-value">Type: ${vehicleData.vehicleType}</div>
-                        <div class="info-value">Brand: ${vehicleData.brand} ${vehicleData.model}</div>
-                        <div class="info-value">Year: ${vehicleData.year}</div>
+                        <div class="info-value">Type: ${safeType}</div>
+                        <div class="info-value">Brand: ${safeBrand} ${safeModel}</div>
+                        <div class="info-value">Year: ${safeYear}</div>
                     </div>
                 </div>
             `;
             vehicleCard.style.display = 'block';
         }
 
-        // Camera controls
+        // Camera controls with CSRF protection
         function startCamera() {
-            fetch('/start_camera')
+            fetch('/start_camera', {
+                method: 'POST',
+                headers: getCsrfHeaders()
+            })
                 .then(response => response.json())
                 .then(data => {
                     if (data.status === 'success') {
-                        showNotification('🎥 Camera started successfully!');
+                        showNotification('Camera started successfully!');
                         document.getElementById('statusDot').classList.add('online');
                         document.getElementById('statusText').innerHTML = '<i class="fas fa-circle"></i> Camera Online';
                         startUpdates();
@@ -1042,11 +1073,14 @@
         }
 
         function stopCamera() {
-            fetch('/stop_camera')
+            fetch('/stop_camera', {
+                method: 'POST',
+                headers: getCsrfHeaders()
+            })
                 .then(response => response.json())
                 .then(data => {
                     if (data.status === 'success') {
-                        showNotification('📹 Camera stopped');
+                        showNotification('Camera stopped');
                         document.getElementById('statusDot').classList.remove('online');
                         document.getElementById('statusText').innerHTML = '<i class="fas fa-times-circle"></i> Camera Offline';
                         stopUpdates();
@@ -1056,11 +1090,17 @@
         }
 
         function restartSystem() {
-            fetch('/restart_system')
+            if (!confirm('Are you sure you want to restart the system?')) {
+                return;
+            }
+            fetch('/restart_system', {
+                method: 'POST',
+                headers: getCsrfHeaders()
+            })
                 .then(response => response.json())
                 .then(data => {
                     if (data.status === 'success') {
-                        showNotification('✨ System restarted successfully!');
+                        showNotification('System restarted successfully!');
                         document.getElementById('statusDot').classList.add('online');
                         document.getElementById('statusText').innerHTML = '<i class="fas fa-circle"></i> Camera Online';
                         stopUpdates();
@@ -1075,14 +1115,14 @@
         function setSignal(color) {
             fetch('/api/signal/control', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: getCsrfHeaders(),
                 body: JSON.stringify({ color: color })
             })
             .then(response => response.json())
             .then(data => {
                 if (data.status === 'success') {
                     updateSignalUI(data.signal);
-                    showNotification(`🚦 Signal set to ${data.signal}`);
+                    showNotification('Signal set to ' + data.signal);
                 } else {
                     showNotification(data.message || 'Failed to control signal', 'error');
                 }
@@ -1275,26 +1315,16 @@
             try {
                 const response = await fetch('/generate_challan', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: getCsrfHeaders(),
                     body: JSON.stringify(formData)
                 });
 
                 const result = await response.json();
 
                 if (result.status === 'success') {
-                    showNotification(`🎉 E-Challan Generated! ID: ${result.challan.challan_id}`);
-
-                    const challan = result.challan;
-                    setTimeout(() => {
-                        alert(`🚨 E-CHALLAN GENERATED SUCCESSFULLY 🚨\n\n` +
-                            `📋 Challan ID: ${challan.challan_id}\n` +
-                            `👤 Owner: ${challan.owner_name}\n` +
-                            `🚗 Vehicle: ${challan.vehicle_type}\n` +
-                            `🆔 Plate: ${challan.plate_number}\n` +
-                            `⚠️ Violations: ${challan.violations}\n` +
-                            `💰 Fine: ₹${challan.fine_amount}\n` +
-                            `🕒 Generated: ${challan.timestamp}`);
-                    }, 500);
+                    showNotification('E-Challan Generated! ID: ' + result.challan_id + ' | Fine: ₹' + result.fine);
+                } else {
+                    showNotification(result.message || 'Failed to generate challan', 'error');
                 }
             } catch (error) {
                 showNotification('Failed to generate challan', 'error');
@@ -1305,9 +1335,10 @@
         document.addEventListener('DOMContentLoaded', function() {
             loadVehicleDatabase();
             setTimeout(() => {
-                showNotification('🚨 Welcome to Pune Police Vehicle Monitoring System');
+                showNotification('Welcome to Pune Police Vehicle Monitoring System');
             }, 1000);
         });
     </script>
+    <div id="notificationContainer"></div>
 </body>
 </html>

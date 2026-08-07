@@ -1,6 +1,10 @@
+# Core dependencies
 flask
 opencv-python
 ultralytics
 easyocr
 numpy<2
 pyserial
+
+# Security
+python-dotenv
